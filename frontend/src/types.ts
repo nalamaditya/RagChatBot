@@ -88,6 +88,16 @@ export interface ChatSession {
   message_count: number
 }
 
+export interface MessageEvaluation {
+  retrieval_quality: number
+  context: number
+  answer_accuracy: number
+  faithfulness: number
+  overall: number
+  source_mode?: string
+  excerpts_used?: number
+}
+
 export interface ChatMessage {
   id: string
   notebook_id: string
@@ -97,6 +107,7 @@ export interface ChatMessage {
   mode: ChatMode
   citations: Citation[]
   attachments: ChatAttachment[]
+  evaluation?: MessageEvaluation | null
   created_at: string
 }
 
@@ -111,6 +122,7 @@ export interface Settings {
   top_k: number
   strict_grounding: boolean
   web_search: boolean
+  show_evaluation: boolean
   playlist_max_videos: number
   temperature: number
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  Activity,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -323,6 +324,24 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="checkbox"
               checked={form.strict_grounding}
               onChange={(e) => setForm({ ...form, strict_grounding: e.target.checked })}
+              className="mt-1 accent-[#FFD84D] w-4 h-4"
+            />
+          </label>
+
+          {/* RAG Evaluation toggle */}
+          <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-soft border b-subtle cursor-pointer">
+            <div>
+              <div className="text-xs font-semibold t-primary inline-flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 t-primary" /> RAG Evaluation Metrics
+              </div>
+              <div className="text-[11px] t-muted mt-0.5">
+                Show a compact evaluation box under each answer with <strong>Retrieval Quality</strong>, <strong>Context</strong>, <strong>Answer Accuracy</strong>, and <strong>Faithfulness</strong> scores.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={form.show_evaluation ?? true}
+              onChange={(e) => setForm({ ...form, show_evaluation: e.target.checked })}
               className="mt-1 accent-[#FFD84D] w-4 h-4"
             />
           </label>

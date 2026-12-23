@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Generator
 
@@ -734,3 +735,117 @@ def stream_rag_answer(
             raise last_err
 
     return citations, _gen()
+
+
+_EVAL_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "what", "when", "where",
+    "which", "who", "whom", "how", "why", "are", "was", "were", "have", "has",
+    "had", "does", "did", "can", "could", "will", "would", "should", "about",
+    "into", "your", "their", "there", "here", "tell", "give", "show", "please",
+    "explain", "based", "given", "content", "you", "not", "but", "all", "also",
+    "more", "some", "such", "than", "then", "them", "they", "been", "being",
+    "only", "very", "just", "like", "make", "used", "using", "each", "both",
+    "our", "out", "its", "one", "two", "may", "might", "must", "shall",
+}
+
+
+def _content_tokens(text: str) -> set[str]:
+    words = re.findall(r"[a-zA-Z0-9_]{3,}", (text or "").lower())
+    return {w for w in words if w not in _EVAL_STOPWORDS}
+
+
+def evaluate_rag_response(
+    question: str,
+    answer: str,
+    citations: list[dict[str, Any]],
+    source_catalog: list[dict[str, Any]] | None = None,
+    strict_grounding: bool = False,
+) -> dict[str, Any]:
+    """Compute fast, zero-latency RAG evaluation metrics (0-100) for every answer."""
+    q_tokens = _content_tokens(question)
+    a_tokens = _content_tokens(answer)
+    ans_clean = (answer or "").strip()
+    is_refusal = "couldn't find enough information" in ans_clean.lower() or "could not find" in ans_clean.lower()
+    is_web_general = (
+        "(general context)" in ans_clean.lower()
+        or "(from web)" in ans_clean.lower()
+        or any((c.get("metadata") or {}).get("is_web") for c in citations)
+    )
+
+    local_cits = [c for c in citations if not (c.get("metadata") or {}).get("is_web")]
+    ctx_text = " ".join((c.get("full_content") or c.get("excerpt") or "") for c in local_cits)
+    if source_catalog:
+        ctx_text += " " + " ".join(s.get("title", "") for s in source_catalog)
+    ctx_tokens = _content_tokens(ctx_text)
+
+    # 1. Retrieval Quality (0-100)
+    if local_cits:
+        sem_scores = [c["semantic_score"] for c in local_cits if isinstance(c.get("semantic_score"), (int, float))]
+        kw_hits = sum(1 for c in local_cits if c.get("keyword_score") is not None)
+        cat_hits = sum(1 for c in local_cits if "catalog" in (c.get("methods") or []) or "overview" in (c.get("methods") or []))
+        distinct_srcs = len({c.get("source_id") for c in local_cits if c.get("source_id")})
+        overlap_q_ctx = len(q_tokens & ctx_tokens) / max(1, len(q_tokens)) if q_tokens else 0.75
+
+        if sem_scores:
+            avg_sem = sum(sem_scores[:5]) / min(5, len(sem_scores))
+            sem_part = max(0.0, min(1.0, (avg_sem - 0.35) / 0.5)) * 100.0
+        else:
+            sem_part = 68.0 if (kw_hits > 0 or cat_hits > 0) else 50.0
+
+        div_bonus = min(15.0, distinct_srcs * 3.0)
+        rq = round(min(99, max(20, 0.55 * sem_part + 0.35 * (overlap_q_ctx * 100.0) + div_bonus)))
+    else:
+        rq = 100 if is_web_general and not strict_grounding else (35 if strict_grounding else 0)
+
+    # 2. Context Coverage (0-100)
+    if local_cits:
+        q_cov = len(q_tokens & ctx_tokens) / max(1, len(q_tokens)) if q_tokens else 0.8
+        chunk_factor = min(1.0, len(local_cits) / 4.0)
+        context_score = round(min(99, max(25, (0.65 * q_cov + 0.35 * chunk_factor) * 100.0)))
+    elif is_web_general and not strict_grounding:
+        context_score = 72
+    else:
+        context_score = 25 if is_refusal else 15
+
+    # 3. Answer Accuracy (0-100)
+    if not ans_clean or ans_clean.startswith("❌"):
+        accuracy = 0
+    elif is_refusal and strict_grounding and not local_cits:
+        accuracy = 88  # Correct refusal in strict mode!
+    else:
+        q_in_a = len(q_tokens & a_tokens) / max(1, len(q_tokens)) if q_tokens else 0.8
+        len_factor = min(1.0, len(ans_clean) / 140.0)
+        cite_factor = 1.0 if (re.search(r"\[\d+\]", ans_clean) or is_web_general) else 0.65
+        accuracy = round(min(98, max(35, (0.5 * q_in_a + 0.25 * len_factor + 0.25 * cite_factor) * 100.0)))
+
+    # 4. Faithfulness / Groundedness (0-100)
+    if not ans_clean or ans_clean.startswith("❌"):
+        faithfulness = 0
+    elif is_refusal and strict_grounding:
+        faithfulness = 96
+    elif local_cits and a_tokens:
+        grounded_ratio = len(a_tokens & ctx_tokens) / max(1, len(a_tokens))
+        cite_marks = len(re.findall(r"\[\d+\]", ans_clean))
+        cite_bonus = min(18.0, cite_marks * 4.5)
+        raw_f = (grounded_ratio * 100.0) * 0.95 + cite_bonus
+        if is_web_general and not strict_grounding:
+            raw_f = max(raw_f, 70.0)
+        faithfulness = round(min(99, max(35, raw_f)))
+    elif is_web_general and not strict_grounding:
+        faithfulness = 76
+    else:
+        faithfulness = 50
+
+    source_mode = "web_hybrid" if (is_web_general and local_cits) else (
+        "web" if is_web_general else ("sources" if local_cits else "none")
+    )
+    overall = round((rq + context_score + accuracy + faithfulness) / 4)
+    return {
+        "retrieval_quality": rq,
+        "context": context_score,
+        "answer_accuracy": accuracy,
+        "faithfulness": faithfulness,
+        "overall": overall,
+        "source_mode": source_mode,
+        "excerpts_used": len(local_cits),
+    }

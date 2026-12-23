@@ -52,6 +52,7 @@ class SettingsUpdate(BaseModel):
     top_k: int | None = None
     strict_grounding: bool | None = None
     web_search: bool | None = None
+    show_evaluation: bool | None = None
     playlist_max_videos: int | None = None
     temperature: float | None = None
 
@@ -758,6 +759,13 @@ async def chat_stream(
                 next_num += 1
 
             final_text = "".join(full_answer_parts).strip() or "(Empty response from model.)"
+            evaluation = rag.evaluate_rag_response(
+                question=q,
+                answer=final_text,
+                citations=all_citations,
+                source_catalog=source_catalog,
+                strict_grounding=strict,
+            )
             saved = store.add_message(
                 notebook_id=notebook_id,
                 chat_id=active_chat_id,
@@ -765,6 +773,7 @@ async def chat_stream(
                 content=final_text,
                 mode=mode,
                 citations=all_citations,
+                evaluation=evaluation,
             )
             yield sse("done", {"message": saved})
         except Exception as e:

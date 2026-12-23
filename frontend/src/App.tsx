@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
   AlertCircle,
   BookOpen,
   Check,
@@ -983,6 +984,13 @@ export default function App() {
                             )}
                           </div>
                         </div>
+
+                        {/* Compact separate RAG Evaluation Box */}
+                        {(settings?.show_evaluation ?? true) && msg.evaluation && (
+                          <div className="ml-10">
+                            <EvaluationBox evaluation={msg.evaluation} />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1269,6 +1277,40 @@ export default function App() {
           {toast}
         </div>
       )}
+    </div>
+  )
+}
+
+function EvaluationBox({ evaluation }: { evaluation: NonNullable<ChatMessage['evaluation']> }) {
+  const metrics = [
+    { label: 'Retrieval', value: evaluation.retrieval_quality },
+    { label: 'Context', value: evaluation.context },
+    { label: 'Accuracy', value: evaluation.answer_accuracy },
+    { label: 'Faithfulness', value: evaluation.faithfulness },
+  ]
+  const barColor = (v: number) =>
+    v >= 75 ? '#16A34A' : v >= 50 ? '#EAB308' : '#EF4444'
+
+  return (
+    <div className="inline-flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 rounded-xl bg-panel border b-subtle text-[10.5px]">
+      <span className="inline-flex items-center gap-1 font-semibold t-muted uppercase tracking-wider text-[9.5px]">
+        <Activity className="w-3 h-3 t-primary" /> Eval
+      </span>
+      {metrics.map((m) => (
+        <div key={m.label} className="flex items-center gap-1.5">
+          <span className="t-muted">{m.label}</span>
+          <div className="w-10 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-soft-hover)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(4, Math.min(100, m.value))}%`, background: barColor(m.value) }}
+            />
+          </div>
+          <span className="font-semibold t-primary tabular-nums">{m.value}%</span>
+        </div>
+      ))}
+      <span className="pl-2 border-l b-subtle font-semibold t-primary tabular-nums">
+        Avg {evaluation.overall}%
+      </span>
     </div>
   )
 }

@@ -112,6 +112,7 @@ def init_db() -> None:
                     mode TEXT DEFAULT 'grounded',
                     citations_json TEXT DEFAULT '[]',
                     attachments_json TEXT DEFAULT '[]',
+                    evaluation_json TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
                 );
@@ -123,6 +124,8 @@ def init_db() -> None:
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
             if "chat_id" not in cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN chat_id TEXT DEFAULT ''")
+            if "evaluation_json" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN evaluation_json TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id)")
 
             # Ensure a default notebook exists
@@ -1041,6 +1044,8 @@ def _format_message_row(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["citations"] = json.loads(d.pop("citations_json", "[]") or "[]")
     d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
+    ev_raw = d.pop("evaluation_json", "") or ""
+    d["evaluation"] = json.loads(ev_raw) if ev_raw else None
     return d
 
 
@@ -1071,6 +1076,7 @@ def add_message(
     citations: list[dict[str, Any]] | None = None,
     attachments: list[dict[str, Any]] | None = None,
     chat_id: str | None = None,
+    evaluation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     mid = uuid.uuid4().hex[:12]
     now = _now_iso()
@@ -1080,8 +1086,8 @@ def add_message(
         try:
             conn.execute(
                 """
-                INSERT INTO messages (id, notebook_id, chat_id, role, content, mode, citations_json, attachments_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO messages (id, notebook_id, chat_id, role, content, mode, citations_json, attachments_json, evaluation_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     mid,
@@ -1092,6 +1098,7 @@ def add_message(
                     mode,
                     json.dumps(citations or []),
                     json.dumps(attachments or []),
+                    json.dumps(evaluation) if evaluation else "",
                     now,
                 ),
             )
@@ -1120,6 +1127,7 @@ def add_message(
                 "mode": mode,
                 "citations": citations or [],
                 "attachments": attachments or [],
+                "evaluation": evaluation,
                 "created_at": now,
             }
         finally:

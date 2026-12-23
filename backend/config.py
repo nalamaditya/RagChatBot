@@ -28,6 +28,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "top_k": 8,
     "strict_grounding": False,
     "web_search": True,
+    "show_evaluation": True,
     "playlist_max_videos": 25,
     "temperature": 0.2,
 }
