@@ -548,8 +548,10 @@ def build_rag_prompt(
         "from YouTube videos, playlists, web links, PDFs, documents, spreadsheets, slides, images, and text.\n\n"
         f"{grounding_rule}\n\n"
         f"TASK MODE: {mode_instruction}\n\n"
-        "FORMATTING: Write math, dimensions, and model names in plain readable text/Unicode "
-        "(e.g., `28 × 28`, `18 ms - 4.2 ms = 13.8 ms`, `QG-9000`), never `$...$` or `$$...$$` LaTeX delimiters."
+        "FORMATTING: Use clean Markdown with proper LaTeX math when writing equations, integrals, fractions, or formulas: "
+        "use `$...$` for inline math (e.g., `$\\sin(\\pi/2 - x) = \\cos x$`) and `$$...$$` on its own line for "
+        "centered display equations (e.g., `$$I = \\int_0^{\\pi/2} \\frac{\\sin^{3/2} x}{\\sin^{3/2} x + \\cos^{3/2} x}\\,dx$$`). "
+        "For plain currency amounts, write `$100` or escape if two dollar signs appear in the same paragraph."
     )
 
     catalog_block = ""
