@@ -647,25 +647,63 @@ def hybrid_search(
                 except Exception:
                     pass
 
-            # 3. Reciprocal Rank Fusion
+            # 3. Balanced Reciprocal Rank Fusion
+            # If only a subset of sources have embeddings, don't let embedded videos drown out keyword-only videos.
             k_rrf = 60.0
             candidate_ids = set(vector_ranks.keys()) | set(fts_ranks.keys())
             scored: list[tuple[str, float, float | None, float | None]] = []
 
             if candidate_ids:
+                embedded_count = conn.execute(
+                    f"SELECT COUNT(DISTINCT source_id) FROM chunks WHERE notebook_id = ? AND source_id IN ({placeholders}) AND embedding IS NOT NULL",
+                    [notebook_id, *allowed_ids],
+                ).fetchone()[0]
+                partial_emb = 0 < embedded_count < len(allowed_ids)
+                w_vec = 1.0 if partial_emb else 1.25
+                w_fts = 1.15 if partial_emb else 0.9
+
                 for cid in candidate_ids:
                     score = 0.0
                     v_sim = None
                     f_score = None
                     if cid in vector_ranks:
                         v_rank, v_sim = vector_ranks[cid]
-                        score += 1.3 / (k_rrf + v_rank)
+                        score += w_vec / (k_rrf + v_rank)
                     if cid in fts_ranks:
                         f_rank, f_score = fts_ranks[cid]
-                        score += 0.9 / (k_rrf + f_rank)
+                        score += w_fts / (k_rrf + f_rank)
                     scored.append((cid, score, v_sim, f_score))
                 scored.sort(key=lambda x: x[1], reverse=True)
-                top_candidates = scored[:top_k]
+
+                # Diversity cap: avoid returning 6 chunks from 1 video when many videos are selected
+                if len(allowed_ids) >= 4:
+                    c_ids_all = [c[0] for c in scored[: max(top_k * 6, 80)]]
+                    c_ph = ",".join("?" for _ in c_ids_all)
+                    src_lookup = {
+                        r["id"]: r["source_id"]
+                        for r in conn.execute(
+                            f"SELECT id, source_id FROM chunks WHERE id IN ({c_ph})", c_ids_all
+                        ).fetchall()
+                    }
+                    per_source_count: dict[str, int] = {}
+                    picked: list[tuple[str, float, float | None, float | None]] = []
+                    leftovers: list[tuple[str, float, float | None, float | None]] = []
+                    max_per_src = 2 if top_k <= 16 else 1
+                    for cand in scored:
+                        sid = src_lookup.get(cand[0], "")
+                        cnt = per_source_count.get(sid, 0)
+                        if cnt < max_per_src:
+                            picked.append(cand)
+                            per_source_count[sid] = cnt + 1
+                            if len(picked) >= top_k:
+                                break
+                        else:
+                            leftovers.append(cand)
+                    if len(picked) < top_k:
+                        picked.extend(leftovers[: top_k - len(picked)])
+                    top_candidates = picked
+                else:
+                    top_candidates = scored[:top_k]
             elif allow_fallback:
                 # Fallback: broad summary query or strict mode -> evenly sample first chunks across selected sources
                 sample_rows = conn.execute(
@@ -722,6 +760,76 @@ def hybrid_search(
                         "semantic_score": round(v_sim, 4) if v_sim is not None else None,
                         "keyword_score": round(f_score, 3) if f_score is not None else None,
                         "methods": methods,
+                    }
+                )
+            return results
+        finally:
+            conn.close()
+
+
+def get_playlist_overview_chunks(
+    notebook_id: str,
+    source_ids: list[str] | None = None,
+    max_sources: int = 80,
+) -> list[dict[str, Any]]:
+    """Return the opening/info chunk from EVERY selected source (sorted by playlist_index) for 'all videos / all topics' queries."""
+    with _lock:
+        conn = _connect()
+        try:
+            if source_ids is not None:
+                if not source_ids:
+                    return []
+                ph = ",".join("?" for _ in source_ids)
+                sources = conn.execute(
+                    f"SELECT id, title, source_type, origin, group_title, file_path, metadata_json FROM sources WHERE notebook_id = ? AND status = 'ready' AND id IN ({ph})",
+                    [notebook_id, *source_ids],
+                ).fetchall()
+            else:
+                sources = conn.execute(
+                    "SELECT id, title, source_type, origin, group_title, file_path, metadata_json FROM sources WHERE notebook_id = ? AND status = 'ready' AND selected = 1",
+                    (notebook_id,),
+                ).fetchall()
+            if not sources:
+                return []
+
+            def sort_key(r: sqlite3.Row) -> tuple[str, int, str]:
+                try:
+                    m = json.loads(r["metadata_json"] or "{}")
+                except Exception:
+                    m = {}
+                pidx = m.get("playlist_index")
+                return (r["group_title"] or "", int(pidx) if isinstance(pidx, int) else 999999, r["title"])
+
+            ordered = sorted(sources, key=sort_key)[:max_sources]
+            results: list[dict[str, Any]] = []
+            for src in ordered:
+                # Pick chunk_index 1 (first transcript window) if available, otherwise chunk_index 0
+                rows = conn.execute(
+                    "SELECT id, source_id, chunk_index, content, metadata_json FROM chunks WHERE source_id = ? ORDER BY chunk_index ASC LIMIT 2",
+                    (src["id"],),
+                ).fetchall()
+                if not rows:
+                    continue
+                ch = rows[1] if len(rows) > 1 else rows[0]
+                snippet = ch["content"]
+                if len(snippet) > 420:
+                    snippet = snippet[:420] + "…"
+                results.append(
+                    {
+                        "chunk_id": ch["id"],
+                        "source_id": ch["source_id"],
+                        "source_title": src["title"],
+                        "source_type": src["source_type"],
+                        "origin": src["origin"],
+                        "group_title": src["group_title"],
+                        "file_path": src["file_path"],
+                        "chunk_index": ch["chunk_index"],
+                        "content": snippet,
+                        "metadata": json.loads(ch["metadata_json"] or "{}"),
+                        "score": 1.0,
+                        "semantic_score": None,
+                        "keyword_score": None,
+                        "methods": ["catalog"],
                     }
                 )
             return results

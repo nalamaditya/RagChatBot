@@ -651,11 +651,21 @@ async def chat_stream(
             return
 
         try:
-            # Always gather active selected sources catalog so Gemini can answer "list all topics/videos/files" accurately
-            selected_sources = [
+            # Always gather active selected sources catalog sorted in true playlist order (1, 2, 3...)
+            raw_selected = [
                 x for x in store.list_sources(notebook_id)
                 if x["status"] == "ready" and (x["id"] in source_ids if source_ids is not None else x["selected"])
             ]
+            selected_sources = sorted(
+                raw_selected,
+                key=lambda x: (
+                    x.get("group_title") or "",
+                    int(x.get("metadata", {}).get("playlist_index"))
+                    if isinstance(x.get("metadata", {}).get("playlist_index"), int)
+                    else 999999,
+                    x["title"],
+                ),
+            )
             source_catalog = [
                 {
                     "title": x["title"],
@@ -665,20 +675,42 @@ async def chat_stream(
                 for x in selected_sources
             ]
 
+            # Detect broad "all videos / all topics / every source / entire playlist" questions
+            ql = q.lower()
+            is_broad_all_query = len(selected_sources) >= 3 and any(
+                phrase in ql
+                for phrase in (
+                    "all videos", "all video", "all topics", "all topic", "all lectures",
+                    "every video", "every topic", "entire playlist", "whole playlist",
+                    "full playlist", "list all", "all sources", "all files", "video 1",
+                )
+            )
+
             # Retrieve context
-            if mode in ("summary", "takeaways", "quiz", "compare") and len(q.split()) < 10:
-                chunks = store.get_overview_chunks(notebook_id=notebook_id, source_ids=source_ids, max_chunks=max(top_k * 2, 14))
+            if is_broad_all_query:
+                chunks = store.get_playlist_overview_chunks(
+                    notebook_id=notebook_id,
+                    source_ids=source_ids,
+                    max_sources=min(len(selected_sources), 100),
+                )
+            elif mode in ("summary", "takeaways", "quiz", "compare") and len(q.split()) < 10:
+                chunks = store.get_overview_chunks(
+                    notebook_id=notebook_id,
+                    source_ids=source_ids,
+                    max_chunks=max(top_k * 2, min(len(selected_sources), 30)),
+                )
             else:
                 search_q = rag.rewrite_search_query(q, history)
                 # Only call Gemini embeddings API if at least one selected source has vector embeddings
                 has_any_emb = any(x["has_embeddings"] for x in selected_sources)
                 q_emb = rag.embed_query(search_q) if has_any_emb else None
+                effective_top_k = max(top_k, 14) if len(selected_sources) >= 10 else top_k
                 chunks = store.hybrid_search(
                     notebook_id=notebook_id,
                     query=search_q,
                     query_embedding=q_emb,
                     source_ids=source_ids,
-                    top_k=top_k,
+                    top_k=effective_top_k,
                     allow_fallback=strict,
                 )
 
