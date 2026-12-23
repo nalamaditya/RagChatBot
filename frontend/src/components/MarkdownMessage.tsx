@@ -1,0 +1,102 @@
+import { useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { Check, Copy } from 'lucide-react'
+import type { Citation } from '../types'
+
+interface Props {
+  content: string
+  citations: Citation[]
+  onCitationClick: (citation: Citation) => void
+}
+
+function CodeBlock({ children, className }: { children: React.ReactNode; className?: string }) {
+  const [copied, setCopied] = useState(false)
+  const text = String(children).replace(/\n$/, '')
+  const isInline = !className && !text.includes('\n')
+  if (isInline) {
+    return <code>{children}</code>
+  }
+  const lang = (className || '').replace('language-', '')
+  return (
+    <div className="relative group my-3">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-sky-50/90 border border-slate-300/70 border-b-0 rounded-t-xl text-[11px] text-slate-600">
+        <span className="font-medium">{lang || 'code'}</span>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard.writeText(text)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+          className="inline-flex items-center gap-1 hover:text-slate-900 transition cursor-pointer"
+        >
+          {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="!mt-0 !rounded-t-none">
+        <code className={className}>{children}</code>
+      </pre>
+    </div>
+  )
+}
+
+/** Transform [1] or [2] inside markdown text into custom citation links so ReactMarkdown renders interactive pills. */
+function injectCitationLinks(md: string, citations: Citation[]): string {
+  if (!citations.length) return md
+  const validNums = new Set(citations.map((c) => c.number))
+  // Avoid touching markdown links [text](url) or fenced code blocks
+  const parts = md.split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+  return parts
+    .map((part, i) => {
+      if (i % 2 === 1) return part
+      return part.replace(/\[(\d+)\](?!\()/g, (full, numStr) => {
+        const n = Number(numStr)
+        if (!validNums.has(n)) return full
+        return `[${n}](#cite-${n})`
+      })
+    })
+    .join('')
+}
+
+export function MarkdownMessage({ content, citations, onCitationClick }: Props) {
+  const citationMap = new Map(citations.map((c) => [c.number, c]))
+  const processed = injectCitationLinks(content, citations)
+
+  return (
+    <div className="rag-prose">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          code: ({ className, children }) => <CodeBlock className={className}>{children}</CodeBlock>,
+          a: ({ href, children }) => {
+            if (href && href.startsWith('#cite-')) {
+              const num = Number(href.replace('#cite-', ''))
+              const c = citationMap.get(num)
+              if (c) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onCitationClick(c)}
+                    title={`${c.label}\n${c.excerpt.slice(0, 180)}`}
+                    className="inline-flex items-center justify-center min-w-[1.25rem] h-[1.25rem] px-1 mx-0.5 -translate-y-[1px] text-[10.5px] font-semibold rounded-full bg-sky-500/15 text-sky-700 border border-sky-400/40 shadow-xs hover:bg-sky-500 hover:text-white hover:border-sky-500 transition cursor-pointer align-middle"
+                  >
+                    {num}
+                  </button>
+                )
+              }
+            }
+            return (
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {children}
+              </a>
+            )
+          },
+        }}
+      >
+        {processed}
+      </ReactMarkdown>
+    </div>
+  )
+}

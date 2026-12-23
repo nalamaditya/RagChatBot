@@ -1,0 +1,813 @@
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+
+from .config import DB_PATH
+
+_lock = threading.RLock()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db() -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS notebooks (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sources (
+                    id TEXT PRIMARY KEY,
+                    notebook_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    source_type TEXT NOT NULL,
+                    origin TEXT DEFAULT '',
+                    group_id TEXT DEFAULT '',
+                    group_title TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'processing',
+                    progress_msg TEXT DEFAULT '',
+                    error_msg TEXT DEFAULT '',
+                    selected INTEGER NOT NULL DEFAULT 1,
+                    chunk_count INTEGER NOT NULL DEFAULT 0,
+                    char_count INTEGER NOT NULL DEFAULT 0,
+                    has_embeddings INTEGER NOT NULL DEFAULT 0,
+                    full_text TEXT DEFAULT '',
+                    preview TEXT DEFAULT '',
+                    file_path TEXT DEFAULT '',
+                    metadata_json TEXT DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS chunks (
+                    id TEXT PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    notebook_id TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    token_estimate INTEGER NOT NULL DEFAULT 0,
+                    metadata_json TEXT DEFAULT '{}',
+                    embedding BLOB,
+                    embedding_dim INTEGER DEFAULT 0,
+                    embedding_model TEXT DEFAULT '',
+                    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE,
+                    FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chunks_notebook ON chunks(notebook_id);
+                CREATE INDEX IF NOT EXISTS idx_chunks_source ON chunks(source_id);
+                CREATE INDEX IF NOT EXISTS idx_sources_notebook ON sources(notebook_id);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                    chunk_id UNINDEXED,
+                    source_id UNINDEXED,
+                    notebook_id UNINDEXED,
+                    title,
+                    content,
+                    tokenize = 'porter unicode61'
+                );
+
+                CREATE TABLE IF NOT EXISTS messages (
+                    id TEXT PRIMARY KEY,
+                    notebook_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    mode TEXT DEFAULT 'grounded',
+                    citations_json TEXT DEFAULT '[]',
+                    attachments_json TEXT DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_messages_notebook ON messages(notebook_id);
+                """
+            )
+            # Ensure a default notebook exists
+            row = conn.execute("SELECT id FROM notebooks LIMIT 1").fetchone()
+            if not row:
+                now = _now_iso()
+                conn.execute(
+                    "INSERT INTO notebooks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (
+                        "default",
+                        "General Knowledge Base",
+                        "Drop YouTube videos, playlists, URLs, PDFs, docs, images, or text here.",
+                        now,
+                        now,
+                    ),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+# ---------------- Notebooks ----------------
+
+def list_notebooks() -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT n.*,
+                    (SELECT COUNT(*) FROM sources s WHERE s.notebook_id = n.id) AS source_count,
+                    (SELECT COUNT(*) FROM messages m WHERE m.notebook_id = n.id) AS message_count,
+                    (SELECT COALESCE(SUM(chunk_count), 0) FROM sources s WHERE s.notebook_id = n.id) AS total_chunks
+                FROM notebooks n
+                ORDER BY n.updated_at DESC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def create_notebook(name: str, description: str = "") -> dict[str, Any]:
+    nid = uuid.uuid4().hex[:12]
+    now = _now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO notebooks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (nid, name.strip() or "Untitled Notebook", description.strip(), now, now),
+            )
+            conn.commit()
+            return {
+                "id": nid,
+                "name": name.strip() or "Untitled Notebook",
+                "description": description.strip(),
+                "created_at": now,
+                "updated_at": now,
+                "source_count": 0,
+                "message_count": 0,
+                "total_chunks": 0,
+            }
+        finally:
+            conn.close()
+
+
+def update_notebook(notebook_id: str, name: str | None = None, description: str | None = None) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM notebooks WHERE id = ?", (notebook_id,)).fetchone()
+            if not row:
+                return None
+            new_name = name.strip() if name is not None and name.strip() else row["name"]
+            new_desc = description.strip() if description is not None else row["description"]
+            now = _now_iso()
+            conn.execute(
+                "UPDATE notebooks SET name = ?, description = ?, updated_at = ? WHERE id = ?",
+                (new_name, new_desc, now, notebook_id),
+            )
+            conn.commit()
+            return dict(conn.execute("SELECT * FROM notebooks WHERE id = ?", (notebook_id,)).fetchone())
+        finally:
+            conn.close()
+
+
+def delete_notebook(notebook_id: str) -> bool:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM chunks_fts WHERE notebook_id = ?", (notebook_id,))
+            cur = conn.execute("DELETE FROM notebooks WHERE id = ?", (notebook_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def get_notebook(notebook_id: str) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM notebooks WHERE id = ?", (notebook_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def touch_notebook(notebook_id: str) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (_now_iso(), notebook_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+# ---------------- Sources ----------------
+
+def _source_row_to_dict(row: sqlite3.Row, include_full_text: bool = False) -> dict[str, Any]:
+    d = dict(row)
+    d["selected"] = bool(d.get("selected", 1))
+    d["has_embeddings"] = bool(d.get("has_embeddings", 0))
+    try:
+        d["metadata"] = json.loads(d.pop("metadata_json", "{}") or "{}")
+    except Exception:
+        d["metadata"] = {}
+    if not include_full_text:
+        d.pop("full_text", None)
+    return d
+
+
+def create_source(
+    notebook_id: str,
+    title: str,
+    source_type: str,
+    origin: str = "",
+    group_id: str = "",
+    group_title: str = "",
+    status: str = "processing",
+    progress_msg: str = "Preparing...",
+    file_path: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    sid = uuid.uuid4().hex[:12]
+    now = _now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO sources
+                (id, notebook_id, title, source_type, origin, group_id, group_title, status, progress_msg, file_path, metadata_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sid,
+                    notebook_id,
+                    title,
+                    source_type,
+                    origin,
+                    group_id,
+                    group_title,
+                    status,
+                    progress_msg,
+                    file_path,
+                    json.dumps(metadata or {}),
+                    now,
+                ),
+            )
+            conn.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (now, notebook_id))
+            conn.commit()
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (sid,)).fetchone()
+            return _source_row_to_dict(row)
+        finally:
+            conn.close()
+
+
+def update_source(source_id: str, **fields: Any) -> dict[str, Any] | None:
+    if "metadata" in fields:
+        fields["metadata_json"] = json.dumps(fields.pop("metadata") or {})
+    if "selected" in fields:
+        fields["selected"] = 1 if fields["selected"] else 0
+    if "has_embeddings" in fields:
+        fields["has_embeddings"] = 1 if fields["has_embeddings"] else 0
+    if not fields:
+        return get_source(source_id)
+    cols = ", ".join(f"{k} = ?" for k in fields.keys())
+    vals = list(fields.values()) + [source_id]
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(f"UPDATE sources SET {cols} WHERE id = ?", vals)
+            conn.commit()
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+            return _source_row_to_dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def list_sources(notebook_id: str) -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM sources WHERE notebook_id = ? ORDER BY created_at DESC",
+                (notebook_id,),
+            ).fetchall()
+            return [_source_row_to_dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def get_source(source_id: str, include_full_text: bool = False) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+            return _source_row_to_dict(row, include_full_text=include_full_text) if row else None
+        finally:
+            conn.close()
+
+
+def delete_source(source_id: str) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+            if not row:
+                return None
+            source_dict = _source_row_to_dict(row)
+            conn.execute("DELETE FROM chunks_fts WHERE source_id = ?", (source_id,))
+            conn.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+            conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+            conn.commit()
+            return source_dict
+        finally:
+            conn.close()
+
+
+def toggle_all_sources(notebook_id: str, selected: bool) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE sources SET selected = ? WHERE notebook_id = ?",
+                (1 if selected else 0, notebook_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+# ---------------- Chunks & Embeddings ----------------
+
+def replace_source_chunks(
+    source_id: str,
+    notebook_id: str,
+    source_title: str,
+    chunks: list[dict[str, Any]],
+    embedding_model: str = "",
+) -> int:
+    """Replace all chunks for a source (including FTS5 index)."""
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM chunks_fts WHERE source_id = ?", (source_id,))
+            conn.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+            has_any_emb = False
+            for ch in chunks:
+                cid = uuid.uuid4().hex[:16]
+                emb = ch.get("embedding")
+                emb_blob = None
+                emb_dim = 0
+                if emb is not None and len(emb) > 0:
+                    arr = np.asarray(emb, dtype=np.float32)
+                    norm = np.linalg.norm(arr)
+                    if norm > 0:
+                        arr = arr / norm
+                    emb_blob = arr.tobytes()
+                    emb_dim = int(arr.shape[0])
+                    has_any_emb = True
+                conn.execute(
+                    """
+                    INSERT INTO chunks
+                    (id, source_id, notebook_id, chunk_index, content, token_estimate, metadata_json, embedding, embedding_dim, embedding_model)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        cid,
+                        source_id,
+                        notebook_id,
+                        ch["index"],
+                        ch["content"],
+                        ch.get("token_estimate", 0),
+                        json.dumps(ch.get("metadata") or {}),
+                        emb_blob,
+                        emb_dim,
+                        embedding_model if emb_blob is not None else "",
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO chunks_fts (chunk_id, source_id, notebook_id, title, content) VALUES (?, ?, ?, ?, ?)",
+                    (cid, source_id, notebook_id, source_title, ch["content"]),
+                )
+            conn.execute(
+                "UPDATE sources SET chunk_count = ?, has_embeddings = ? WHERE id = ?",
+                (len(chunks), 1 if has_any_emb else 0, source_id),
+            )
+            conn.commit()
+            return len(chunks)
+        finally:
+            conn.close()
+
+
+def get_chunks_missing_embeddings(notebook_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            if notebook_id:
+                rows = conn.execute(
+                    "SELECT id, source_id, notebook_id, content FROM chunks WHERE notebook_id = ? AND embedding IS NULL LIMIT ?",
+                    (notebook_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, source_id, notebook_id, content FROM chunks WHERE embedding IS NULL LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def update_chunk_embeddings(updates: list[tuple[str, list[float]]], embedding_model: str) -> None:
+    if not updates:
+        return
+    affected_sources: set[str] = set()
+    with _lock:
+        conn = _connect()
+        try:
+            for cid, vec in updates:
+                arr = np.asarray(vec, dtype=np.float32)
+                norm = np.linalg.norm(arr)
+                if norm > 0:
+                    arr = arr / norm
+                conn.execute(
+                    "UPDATE chunks SET embedding = ?, embedding_dim = ?, embedding_model = ? WHERE id = ?",
+                    (arr.tobytes(), int(arr.shape[0]), embedding_model, cid),
+                )
+                row = conn.execute("SELECT source_id FROM chunks WHERE id = ?", (cid,)).fetchone()
+                if row:
+                    affected_sources.add(row["source_id"])
+            for sid in affected_sources:
+                missing = conn.execute(
+                    "SELECT COUNT(*) FROM chunks WHERE source_id = ? AND embedding IS NULL",
+                    (sid,),
+                ).fetchone()[0]
+                if missing == 0:
+                    conn.execute("UPDATE sources SET has_embeddings = 1 WHERE id = ?", (sid,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_source_chunks(source_id: str, limit: int = 200) -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, source_id, chunk_index, content, token_estimate, metadata_json, embedding_dim
+                FROM chunks WHERE source_id = ? ORDER BY chunk_index ASC LIMIT ?
+                """,
+                (source_id, limit),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["metadata"] = json.loads(d.pop("metadata_json", "{}") or "{}")
+                d["has_embedding"] = bool(d.pop("embedding_dim", 0))
+                out.append(d)
+            return out
+        finally:
+            conn.close()
+
+
+def _build_fts_query(query: str) -> str:
+    tokens = re.findall(r"[A-Za-z0-9_]{2,}", query.lower())
+    stop = {
+        "the", "and", "for", "with", "that", "this", "from", "what", "when", "where",
+        "which", "who", "whom", "how", "why", "are", "was", "were", "have", "has",
+        "had", "does", "did", "can", "could", "will", "would", "should", "about",
+        "into", "your", "their", "there", "here", "tell", "give", "show", "please",
+        "explain", "summary", "summarize", "based", "given", "content", "document",
+    }
+    filtered = [t for t in tokens if t not in stop]
+    use_tokens = filtered if filtered else tokens
+    if not use_tokens:
+        return ""
+    # Deduplicate keeping order, cap at 12 terms
+    seen: set[str] = set()
+    terms: list[str] = []
+    for t in use_tokens:
+        if t not in seen:
+            seen.add(t)
+            terms.append(f'"{t}"*')
+        if len(terms) >= 12:
+            break
+    return " OR ".join(terms)
+
+
+def hybrid_search(
+    notebook_id: str,
+    query: str,
+    query_embedding: list[float] | None = None,
+    source_ids: list[str] | None = None,
+    top_k: int = 8,
+) -> list[dict[str, Any]]:
+    """Combine dense cosine similarity and SQLite FTS5 BM25 via Reciprocal Rank Fusion."""
+    with _lock:
+        conn = _connect()
+        try:
+            # Restrict to selected ready sources unless explicit source_ids given
+            if source_ids is not None:
+                if not source_ids:
+                    return []
+                placeholders = ",".join("?" for _ in source_ids)
+                valid_sources = conn.execute(
+                    f"SELECT id, title, source_type, origin, group_title, file_path FROM sources WHERE notebook_id = ? AND status = 'ready' AND id IN ({placeholders})",
+                    [notebook_id, *source_ids],
+                ).fetchall()
+            else:
+                valid_sources = conn.execute(
+                    "SELECT id, title, source_type, origin, group_title, file_path FROM sources WHERE notebook_id = ? AND status = 'ready' AND selected = 1",
+                    (notebook_id,),
+                ).fetchall()
+
+            if not valid_sources:
+                return []
+
+            source_map = {r["id"]: dict(r) for r in valid_sources}
+            allowed_ids = list(source_map.keys())
+            placeholders = ",".join("?" for _ in allowed_ids)
+
+            # 1. Dense Vector Search
+            vector_ranks: dict[str, tuple[int, float]] = {}
+            if query_embedding is not None and len(query_embedding) > 0:
+                q_vec = np.asarray(query_embedding, dtype=np.float32)
+                q_norm = np.linalg.norm(q_vec)
+                if q_norm > 0:
+                    q_vec = q_vec / q_norm
+                    q_dim = int(q_vec.shape[0])
+                    rows = conn.execute(
+                        f"SELECT id, embedding FROM chunks WHERE notebook_id = ? AND source_id IN ({placeholders}) AND embedding IS NOT NULL AND embedding_dim = ?",
+                        [notebook_id, *allowed_ids, q_dim],
+                    ).fetchall()
+                    if rows:
+                        ids = [r["id"] for r in rows]
+                        mat = np.vstack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
+                        sims = mat @ q_vec
+                        order = np.argsort(-sims)[: max(top_k * 4, 24)]
+                        for rank, idx in enumerate(order, start=1):
+                            vector_ranks[ids[int(idx)]] = (rank, float(sims[int(idx)]))
+
+            # 2. Keyword FTS5 Search (BM25)
+            fts_ranks: dict[str, tuple[int, float]] = {}
+            fts_query = _build_fts_query(query)
+            if fts_query:
+                try:
+                    fts_rows = conn.execute(
+                        f"""
+                        SELECT chunk_id, bm25(chunks_fts) AS score
+                        FROM chunks_fts
+                        WHERE notebook_id = ? AND source_id IN ({placeholders}) AND chunks_fts MATCH ?
+                        ORDER BY score ASC
+                        LIMIT ?
+                        """,
+                        [notebook_id, *allowed_ids, fts_query, max(top_k * 4, 24)],
+                    ).fetchall()
+                    for rank, r in enumerate(fts_rows, start=1):
+                        fts_ranks[r["chunk_id"]] = (rank, float(-r["score"]))
+                except Exception:
+                    pass
+
+            # 3. Reciprocal Rank Fusion
+            k_rrf = 60.0
+            candidate_ids = set(vector_ranks.keys()) | set(fts_ranks.keys())
+            scored: list[tuple[str, float, float | None, float | None]] = []
+
+            if candidate_ids:
+                for cid in candidate_ids:
+                    score = 0.0
+                    v_sim = None
+                    f_score = None
+                    if cid in vector_ranks:
+                        v_rank, v_sim = vector_ranks[cid]
+                        score += 1.3 / (k_rrf + v_rank)
+                    if cid in fts_ranks:
+                        f_rank, f_score = fts_ranks[cid]
+                        score += 0.9 / (k_rrf + f_rank)
+                    scored.append((cid, score, v_sim, f_score))
+                scored.sort(key=lambda x: x[1], reverse=True)
+                top_candidates = scored[:top_k]
+            else:
+                # Fallback: broad summary query or no keyword match -> evenly sample first chunks across selected sources
+                sample_rows = conn.execute(
+                    f"""
+                    SELECT id FROM chunks
+                    WHERE notebook_id = ? AND source_id IN ({placeholders})
+                    ORDER BY source_id, chunk_index ASC
+                    LIMIT ?
+                    """,
+                    [notebook_id, *allowed_ids, top_k],
+                ).fetchall()
+                top_candidates = [(r["id"], 0.01, None, None) for r in sample_rows]
+
+            if not top_candidates:
+                return []
+
+            cid_list = [c[0] for c in top_candidates]
+            cid_ph = ",".join("?" for _ in cid_list)
+            chunk_rows = conn.execute(
+                f"SELECT id, source_id, chunk_index, content, metadata_json FROM chunks WHERE id IN ({cid_ph})",
+                cid_list,
+            ).fetchall()
+            chunk_map = {r["id"]: dict(r) for r in chunk_rows}
+
+            results: list[dict[str, Any]] = []
+            for cid, rrf_score, v_sim, f_score in top_candidates:
+                ch = chunk_map.get(cid)
+                if not ch:
+                    continue
+                src = source_map.get(ch["source_id"], {})
+                meta = json.loads(ch.get("metadata_json") or "{}")
+                methods = []
+                if v_sim is not None:
+                    methods.append("semantic")
+                if f_score is not None:
+                    methods.append("keyword")
+                if not methods:
+                    methods.append("context")
+                results.append(
+                    {
+                        "chunk_id": cid,
+                        "source_id": ch["source_id"],
+                        "source_title": src.get("title", "Unknown"),
+                        "source_type": src.get("source_type", "text"),
+                        "origin": src.get("origin", ""),
+                        "group_title": src.get("group_title", ""),
+                        "file_path": src.get("file_path", ""),
+                        "chunk_index": ch["chunk_index"],
+                        "content": ch["content"],
+                        "metadata": meta,
+                        "score": round(rrf_score, 5),
+                        "semantic_score": round(v_sim, 4) if v_sim is not None else None,
+                        "keyword_score": round(f_score, 3) if f_score is not None else None,
+                        "methods": methods,
+                    }
+                )
+            return results
+        finally:
+            conn.close()
+
+
+def get_overview_chunks(
+    notebook_id: str,
+    source_ids: list[str] | None = None,
+    max_chunks: int = 18,
+) -> list[dict[str, Any]]:
+    """Evenly sample chunks across selected sources for Summary / Quiz / Study Notes modes."""
+    with _lock:
+        conn = _connect()
+        try:
+            if source_ids is not None:
+                if not source_ids:
+                    return []
+                ph = ",".join("?" for _ in source_ids)
+                sources = conn.execute(
+                    f"SELECT id, title, source_type, origin, group_title, file_path FROM sources WHERE notebook_id = ? AND status = 'ready' AND id IN ({ph})",
+                    [notebook_id, *source_ids],
+                ).fetchall()
+            else:
+                sources = conn.execute(
+                    "SELECT id, title, source_type, origin, group_title, file_path FROM sources WHERE notebook_id = ? AND status = 'ready' AND selected = 1",
+                    (notebook_id,),
+                ).fetchall()
+            if not sources:
+                return []
+
+            per_source = max(2, max_chunks // len(sources))
+            results: list[dict[str, Any]] = []
+            for src in sources:
+                rows = conn.execute(
+                    "SELECT id, source_id, chunk_index, content, metadata_json FROM chunks WHERE source_id = ? ORDER BY chunk_index ASC",
+                    (src["id"],),
+                ).fetchall()
+                if not rows:
+                    continue
+                if len(rows) <= per_source:
+                    picked = rows
+                else:
+                    step = (len(rows) - 1) / max(1, per_source - 1)
+                    picked = [rows[round(i * step)] for i in range(per_source)]
+                for ch in picked:
+                    results.append(
+                        {
+                            "chunk_id": ch["id"],
+                            "source_id": ch["source_id"],
+                            "source_title": src["title"],
+                            "source_type": src["source_type"],
+                            "origin": src["origin"],
+                            "group_title": src["group_title"],
+                            "file_path": src["file_path"],
+                            "chunk_index": ch["chunk_index"],
+                            "content": ch["content"],
+                            "metadata": json.loads(ch["metadata_json"] or "{}"),
+                            "score": 1.0,
+                            "semantic_score": None,
+                            "keyword_score": None,
+                            "methods": ["overview"],
+                        }
+                    )
+                if len(results) >= max_chunks:
+                    break
+            return results[:max_chunks]
+        finally:
+            conn.close()
+
+
+# ---------------- Messages ----------------
+
+def list_messages(notebook_id: str) -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM messages WHERE notebook_id = ? ORDER BY created_at ASC",
+                (notebook_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["citations"] = json.loads(d.pop("citations_json", "[]") or "[]")
+                d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
+                out.append(d)
+            return out
+        finally:
+            conn.close()
+
+
+def add_message(
+    notebook_id: str,
+    role: str,
+    content: str,
+    mode: str = "grounded",
+    citations: list[dict[str, Any]] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    mid = uuid.uuid4().hex[:12]
+    now = _now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO messages (id, notebook_id, role, content, mode, citations_json, attachments_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    mid,
+                    notebook_id,
+                    role,
+                    content,
+                    mode,
+                    json.dumps(citations or []),
+                    json.dumps(attachments or []),
+                    now,
+                ),
+            )
+            conn.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (now, notebook_id))
+            conn.commit()
+            return {
+                "id": mid,
+                "notebook_id": notebook_id,
+                "role": role,
+                "content": content,
+                "mode": mode,
+                "citations": citations or [],
+                "attachments": attachments or [],
+                "created_at": now,
+            }
+        finally:
+            conn.close()
+
+
+def clear_messages(notebook_id: str) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM messages WHERE notebook_id = ?", (notebook_id,))
+            conn.commit()
+        finally:
+            conn.close()

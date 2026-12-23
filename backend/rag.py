@@ -1,0 +1,566 @@
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Generator
+
+from google import genai
+from google.genai import types
+
+from .config import get_gemini_api_key, load_settings
+
+logger = logging.getLogger("omnirag.rag")
+
+
+def _make_client(api_key: str) -> genai.Client:
+    """Create a Gemini client pinned to v1beta so aliases, embeddings, and multimodal models all work."""
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(api_version="v1beta"),
+    )
+
+
+def get_client(api_key: str | None = None) -> genai.Client:
+    key = (api_key or get_gemini_api_key()).strip()
+    if not key:
+        raise ValueError("Gemini API key is not configured. Open Settings to add your API key.")
+    return _make_client(key)
+
+
+def _strip_model_prefix(name: str) -> str:
+    return name[len("models/") :] if name.startswith("models/") else name
+
+
+def _discover_models(client: genai.Client) -> tuple[list[str], list[str]]:
+    """Return (chat_models, embedding_models) available to the given client key."""
+    chat_models: list[str] = []
+    emb_models: list[str] = []
+    for m in client.models.list():
+        raw_name = getattr(m, "name", "") or ""
+        name = _strip_model_prefix(raw_name)
+        lower = name.lower()
+        actions = [str(a).lower() for a in (getattr(m, "supported_actions", None) or [])]
+        if "embed" in lower or any("embedcontent" in a for a in actions):
+            if "aqa" not in lower:
+                emb_models.append(name)
+        elif "gemini" in lower:
+            # Exclude non-text/chat specialized endpoints
+            skip_tokens = ("tts", "image-generation", "imagen", "veo", "audio", "robotics", "computer-use", "live")
+            if not any(tok in lower for tok in skip_tokens):
+                if not actions or any("generatecontent" in a for a in actions):
+                    chat_models.append(name)
+    return sorted(set(chat_models)), sorted(set(emb_models))
+
+
+_FALLBACK_RETRY_TOKENS = (
+    "404",
+    "not found",
+    "not supported",
+    "deprecated",
+    "invalid model",
+    "503",
+    "unavailable",
+    "high demand",
+    "overloaded",
+    "429",
+    "resource_exhausted",
+    "quota",
+)
+
+
+def _is_retryable_model_error(err_text: str) -> bool:
+    low = err_text.lower()
+    return any(tok in low for tok in _FALLBACK_RETRY_TOKENS)
+
+
+def _build_chat_candidates(primary: str, discovered: list[str] | None = None, limit: int = 6) -> list[str]:
+    ordered_defaults = [
+        "gemini-flash-latest",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+    ]
+    cands: list[str] = []
+    if primary:
+        cands.append(primary)
+    pool = discovered or ordered_defaults
+    # Prefer flash-lite / flash stable models after primary
+    for p in ordered_defaults:
+        if p in pool and p not in cands:
+            cands.append(p)
+    for m in sorted(pool, reverse=True):
+        if "flash" in m and "exp" not in m and m not in cands:
+            cands.append(m)
+    for m in pool:
+        if m not in cands:
+            cands.append(m)
+    return cands[:limit]
+
+
+def _pick_best_chat_model(chat_models: list[str]) -> str | None:
+    if not chat_models:
+        return None
+    cands = _build_chat_candidates("", chat_models, limit=1)
+    return cands[0] if cands else chat_models[0]
+
+
+def _pick_best_embedding_model(emb_models: list[str]) -> str | None:
+    if not emb_models:
+        return None
+    for p in ("gemini-embedding-001", "gemini-embedding-2", "gemini-embedding-2-preview", "text-embedding-004"):
+        if p in emb_models:
+            return p
+    return emb_models[0]
+
+
+def test_gemini_connection(api_key: str | None = None, model: str | None = None) -> dict[str, Any]:
+    s = load_settings()
+    key = (api_key or s.get("gemini_api_key") or "").strip()
+    if key.startswith("••••"):
+        key = (s.get("gemini_api_key") or "").strip()
+    if not key:
+        return {"ok": False, "error": "No API key provided."}
+
+    client = _make_client(key)
+    requested_model = (model or s.get("chat_model") or "gemini-flash-latest").strip()
+    requested_emb = (s.get("embedding_model") or "gemini-embedding-001").strip()
+
+    # First discover live models available for this key (also validates key immediately!)
+    chat_models: list[str] = []
+    emb_models: list[str] = []
+    try:
+        chat_models, emb_models = _discover_models(client)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+    # Pick chat model: use requested if it works, otherwise auto-fallback to best available
+    use_model = requested_model
+    switched_chat = False
+    reply_text = ""
+    last_chat_err = ""
+
+    candidates = _build_chat_candidates(requested_model, chat_models, limit=8)
+
+    for cand in candidates:
+        try:
+            resp = client.models.generate_content(
+                model=cand,
+                contents="Reply with exactly: OK",
+                config=types.GenerateContentConfig(max_output_tokens=16, temperature=0.0),
+            )
+            use_model = cand
+            switched_chat = cand != requested_model
+            reply_text = (resp.text or "").strip()
+            last_chat_err = ""
+            break
+        except Exception as e:
+            last_chat_err = str(e)
+            logger.warning("Model test failed for %s: %s", cand, last_chat_err[:200])
+            if not _is_retryable_model_error(last_chat_err):
+                break
+
+    if last_chat_err:
+        return {
+            "ok": False,
+            "error": last_chat_err,
+            "available_chat_models": chat_models,
+            "available_embedding_models": emb_models,
+        }
+
+    # Test embedding model (with auto-fallback)
+    emb_candidates = [requested_emb]
+    best_emb = _pick_best_embedding_model(emb_models)
+    if best_emb and best_emb not in emb_candidates:
+        emb_candidates.append(best_emb)
+
+    emb_ok = False
+    emb_model_used = requested_emb
+    switched_emb = False
+    emb_dim = 0
+    emb_err = ""
+    for ec in emb_candidates:
+        try:
+            emb_resp = client.models.embed_content(model=ec, contents="hello")
+            if emb_resp.embeddings and emb_resp.embeddings[0].values:
+                emb_ok = True
+                emb_model_used = ec
+                switched_emb = ec != requested_emb
+                emb_dim = len(emb_resp.embeddings[0].values)
+                emb_err = ""
+                break
+        except Exception as e:
+            emb_err = str(e)
+
+    return {
+        "ok": True,
+        "chat_model": use_model,
+        "switched_chat_model": switched_chat,
+        "reply": reply_text,
+        "embedding_ok": emb_ok,
+        "embedding_model": emb_model_used,
+        "switched_embedding_model": switched_emb,
+        "embedding_dim": emb_dim,
+        "embedding_error": emb_err,
+        "available_chat_models": chat_models,
+        "available_embedding_models": emb_models,
+    }
+
+
+def list_available_models(api_key: str | None = None) -> list[str]:
+    try:
+        client = get_client(api_key)
+        chat_models, _ = _discover_models(client)
+        return chat_models
+    except Exception:
+        return []
+
+
+def embed_texts(
+    texts: list[str],
+    model: str | None = None,
+    task_type: str = "RETRIEVAL_DOCUMENT",
+    batch_size: int = 32,
+) -> list[list[float]] | None:
+    """Embed a list of strings using Gemini embeddings. Returns None if no API key."""
+    key = get_gemini_api_key()
+    if not key or not texts:
+        return None
+    s = load_settings()
+    emb_model = model or s.get("embedding_model") or "gemini-embedding-001"
+    client = get_client(key)
+    all_vectors: list[list[float]] = []
+
+    for i in range(0, len(texts), batch_size):
+        batch = [t[:8000] if t else " " for t in texts[i : i + batch_size]]
+        last_err: Exception | None = None
+        for attempt in range(3):
+            try:
+                resp = client.models.embed_content(
+                    model=emb_model,
+                    contents=batch,
+                    config=types.EmbedContentConfig(task_type=task_type),
+                )
+                if not resp.embeddings or len(resp.embeddings) != len(batch):
+                    raise RuntimeError("Unexpected embedding response length.")
+                all_vectors.extend([list(e.values) for e in resp.embeddings])
+                last_err = None
+                break
+            except Exception as e:
+                last_err = e
+                # Retry without task_type in case model rejects it
+                if attempt == 0:
+                    try:
+                        resp = client.models.embed_content(model=emb_model, contents=batch)
+                        if resp.embeddings and len(resp.embeddings) == len(batch):
+                            all_vectors.extend([list(e.values) for e in resp.embeddings])
+                            last_err = None
+                            break
+                    except Exception as e2:
+                        last_err = e2
+                time.sleep(1.2 * (attempt + 1))
+        if last_err is not None:
+            logger.warning("Embedding batch failed (%s): %s", emb_model, last_err)
+            return None
+    return all_vectors
+
+
+def embed_query(query: str, model: str | None = None) -> list[float] | None:
+    vecs = embed_texts([query], model=model, task_type="RETRIEVAL_QUERY", batch_size=1)
+    if vecs and vecs[0]:
+        return vecs[0]
+    return None
+
+
+def _generate_with_fallback(
+    client: genai.Client,
+    primary_model: str,
+    contents: Any,
+    config: types.GenerateContentConfig,
+) -> str:
+    last_err: Exception | None = None
+    for cand in _build_chat_candidates(primary_model, limit=5):
+        try:
+            resp = client.models.generate_content(model=cand, contents=contents, config=config)
+            return (resp.text or "").strip()
+        except Exception as e:
+            last_err = e
+            logger.warning("generate_content failed on %s (%s); trying fallback…", cand, str(e)[:160])
+            if not _is_retryable_model_error(str(e)):
+                raise
+    if last_err:
+        raise last_err
+    return ""
+
+
+def extract_image_with_gemini(image_bytes: bytes, mime_type: str, filename: str = "image") -> str:
+    """Use Gemini Vision to extract all text (OCR) and detailed semantic description of an image."""
+    s = load_settings()
+    model = s.get("vision_model") or s.get("chat_model") or "gemini-flash-latest"
+    client = get_client()
+    prompt = (
+        "You are indexing this image for a RAG (Retrieval-Augmented Generation) knowledge base. "
+        "Extract EVERYTHING useful accurately and thoroughly:\n"
+        "1. **Summary**: What this image shows in 1-3 sentences.\n"
+        "2. **Extracted Text (OCR)**: Transcribe ALL visible text verbatim, preserving structure, headings, labels, code, formulas, numbers, and tables (use Markdown tables if tabular).\n"
+        "3. **Visual Details / Diagrams / Charts**: Describe key visual elements, relationships, chart axes/values/trends, UI components, or annotations accurately.\n"
+        "Do NOT invent details that are not visible."
+    )
+    return _generate_with_fallback(
+        client,
+        model,
+        [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), prompt],
+        types.GenerateContentConfig(temperature=0.1),
+    )
+
+
+def extract_pdf_with_gemini(pdf_bytes: bytes, filename: str = "document.pdf") -> str:
+    """Fallback for scanned/image-heavy PDFs: use Gemini multimodal PDF understanding."""
+    s = load_settings()
+    model = s.get("vision_model") or s.get("chat_model") or "gemini-flash-latest"
+    client = get_client()
+    prompt = (
+        "Extract all text, tables, headings, formulas, and meaningful descriptions of charts/diagrams "
+        "from this PDF document faithfully page by page. Prefix each page clearly with '[Page N]'. "
+        "Transcribe visible text accurately and preserve structure using Markdown. Do not invent facts."
+    )
+    return _generate_with_fallback(
+        client,
+        model,
+        [types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"), prompt],
+        types.GenerateContentConfig(temperature=0.1),
+    )
+
+
+def extract_youtube_with_gemini(url: str) -> str:
+    """Fallback when a YouTube video has no captions/transcript available."""
+    s = load_settings()
+    model = s.get("chat_model") or "gemini-flash-latest"
+    client = get_client()
+    prompt = (
+        "Watch and thoroughly transcribe/document this YouTube video for a RAG knowledge base. "
+        "Include approximate timestamps like [MM:SS] for each section or topic change. "
+        "Capture all spoken explanations, key facts, code/commands/formulas shown on screen, lists, "
+        "and main takeaways accurately without fabricating anything."
+    )
+    return _generate_with_fallback(
+        client,
+        model,
+        [types.Part.from_uri(file_uri=url, mime_type="video/*"), prompt],
+        types.GenerateContentConfig(temperature=0.1),
+    )
+
+
+def rewrite_search_query(question: str, history: list[dict[str, Any]]) -> str:
+    """Rewrite a follow-up question into a standalone search query using recent conversation history."""
+    if not history:
+        return question
+    key = get_gemini_api_key()
+    if not key:
+        return question
+    # Skip rewriting for long, already-standalone questions
+    if len(question.split()) >= 14 and not any(
+        p in question.lower().split() for p in ("it", "this", "that", "they", "them", "these", "those", "he", "she")
+    ):
+        return question
+    try:
+        recent = history[-4:]
+        hist_text = "\n".join(f"{m['role'].upper()}: {m['content'][:400]}" for m in recent)
+        s = load_settings()
+        client = get_client(key)
+        resp = client.models.generate_content(
+            model=s.get("chat_model") or "gemini-flash-latest",
+            contents=(
+                "Rewrite the user's latest question as a concise, standalone search query for retrieving "
+                "relevant chunks from a knowledge base. Return ONLY the rewritten query, nothing else.\n\n"
+                f"Conversation:\n{hist_text}\n\nLatest question: {question}"
+            ),
+            config=types.GenerateContentConfig(max_output_tokens=64, temperature=0.0),
+        )
+        rewritten = (resp.text or "").strip().strip('"')
+        return rewritten if rewritten else question
+    except Exception:
+        return question
+
+
+def _format_source_label(chunk: dict[str, Any]) -> str:
+    meta = chunk.get("metadata") or {}
+    parts = [chunk.get("source_title", "Source")]
+    if chunk.get("group_title"):
+        parts.append(f"Playlist: {chunk['group_title']}")
+    if meta.get("timestamp_label"):
+        parts.append(f"@{meta['timestamp_label']}")
+    elif meta.get("page"):
+        parts.append(f"Page {meta['page']}")
+    elif meta.get("slide"):
+        parts.append(f"Slide {meta['slide']}")
+    elif meta.get("sheet"):
+        parts.append(f"Sheet: {meta['sheet']}")
+    elif meta.get("section"):
+        parts.append(str(meta["section"]))
+    return " | ".join(parts)
+
+
+MODE_INSTRUCTIONS = {
+    "grounded": (
+        "Answer the user's question clearly, thoroughly, and accurately using Markdown formatting "
+        "(headings, bullets, tables, or code blocks where helpful)."
+    ),
+    "summary": (
+        "Produce a well-structured, comprehensive summary of the provided sources: "
+        "include an Executive Overview, Key Points grouped by theme/source, Important Facts/Numbers, and Conclusions."
+    ),
+    "takeaways": (
+        "Extract crisp, actionable key takeaways, insights, definitions, and notable quotes/facts from the provided sources."
+    ),
+    "quiz": (
+        "Create a helpful study guide & practice quiz based strictly on the provided sources: "
+        "5–8 key concepts, 5 multiple-choice or short-answer questions, and a collapsible/separate Answer Key with citations."
+    ),
+    "compare": (
+        "Compare and contrast what the different sources say about the topic, highlighting agreements, "
+        "differences, complementary details, and a clean Markdown comparison table when helpful."
+    ),
+}
+
+
+def build_rag_prompt(
+    question: str,
+    chunks: list[dict[str, Any]],
+    mode: str = "grounded",
+    strict_grounding: bool = True,
+) -> tuple[str, str, list[dict[str, Any]]]:
+    """Return (system_instruction, user_prompt, citations_list)."""
+    citations: list[dict[str, Any]] = []
+    context_blocks: list[str] = []
+
+    for i, ch in enumerate(chunks, start=1):
+        meta = ch.get("metadata") or {}
+        label = _format_source_label(ch)
+        url = meta.get("timestamp_url") or ch.get("origin") or ""
+        citations.append(
+            {
+                "number": i,
+                "chunk_id": ch["chunk_id"],
+                "source_id": ch["source_id"],
+                "source_title": ch["source_title"],
+                "source_type": ch["source_type"],
+                "group_title": ch.get("group_title", ""),
+                "origin": ch.get("origin", ""),
+                "url": url,
+                "label": label,
+                "excerpt": ch["content"][:420] + ("…" if len(ch["content"]) > 420 else ""),
+                "full_content": ch["content"],
+                "chunk_index": ch.get("chunk_index", 0),
+                "metadata": meta,
+                "score": ch.get("score"),
+                "semantic_score": ch.get("semantic_score"),
+                "keyword_score": ch.get("keyword_score"),
+                "methods": ch.get("methods", []),
+            }
+        )
+        context_blocks.append(f"[{i}] {label}\n{ch['content']}")
+
+    context_text = "\n\n---\n\n".join(context_blocks) if context_blocks else "(No relevant source excerpts found.)"
+    mode_instruction = MODE_INSTRUCTIONS.get(mode, MODE_INSTRUCTIONS["grounded"])
+
+    if strict_grounding:
+        grounding_rule = (
+            "CRITICAL GROUNDING RULES:\n"
+            "- Rely STRICTLY on the numbered source excerpts provided below (and any image attached to this message).\n"
+            "- Do NOT use outside knowledge to fill gaps or invent facts, numbers, URLs, or quotes.\n"
+            "- If the provided sources do not contain enough information to answer part or all of the question, "
+            "explicitly say: \"Based on the provided sources, I couldn't find enough information about …\" and mention what IS present if relevant.\n"
+            "- Cite sources inline right after each claim using bracketed numbers like [1] or [1][3]. "
+            "Every citation number MUST match one of the provided excerpt numbers."
+        )
+    else:
+        grounding_rule = (
+            "GROUNDING RULES:\n"
+            "- Prioritize the numbered source excerpts provided below and cite them inline as [1], [2], etc.\n"
+            "- If you add helpful general background beyond the sources, clearly label it as '(General context)'."
+        )
+
+    system_instruction = (
+        "You are OmniRAG, an expert multimodal research assistant that answers questions accurately "
+        "from YouTube videos, playlists, web links, PDFs, documents, spreadsheets, slides, images, and text.\n\n"
+        f"{grounding_rule}\n\n"
+        f"TASK MODE: {mode_instruction}"
+    )
+
+    user_prompt = (
+        f"RETRIEVED SOURCES:\n\n{context_text}\n\n"
+        f"---\nUSER QUESTION: {question}\n\n"
+        "Provide a clear, well-structured answer with inline citations [1], [2], etc."
+    )
+    return system_instruction, user_prompt, citations
+
+
+def stream_rag_answer(
+    question: str,
+    chunks: list[dict[str, Any]],
+    history: list[dict[str, Any]],
+    mode: str = "grounded",
+    strict_grounding: bool = True,
+    attached_images: list[tuple[bytes, str]] | None = None,
+) -> tuple[list[dict[str, Any]], Generator[str, None, None]]:
+    """Build grounded prompt and return (citations, token_generator)."""
+    s = load_settings()
+    model = s.get("chat_model") or "gemini-flash-latest"
+    temperature = float(s.get("temperature", 0.2))
+    system_instruction, user_prompt, citations = build_rag_prompt(
+        question=question,
+        chunks=chunks,
+        mode=mode,
+        strict_grounding=strict_grounding,
+    )
+
+    client = get_client()
+
+    # Build multi-turn contents (recent 6 messages for continuity)
+    contents: list[types.Content] = []
+    for m in history[-6:]:
+        role = "user" if m["role"] == "user" else "model"
+        text = m["content"][:2500]
+        if text:
+            contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
+
+    current_parts: list[types.Part] = []
+    if attached_images:
+        for img_bytes, mime_type in attached_images:
+            current_parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+    current_parts.append(types.Part.from_text(text=user_prompt))
+    contents.append(types.Content(role="user", parts=current_parts))
+
+    def _gen() -> Generator[str, None, None]:
+        candidates = _build_chat_candidates(model, limit=5)
+        last_err: Exception | None = None
+        for cand in candidates:
+            emitted_any = False
+            try:
+                stream = client.models.generate_content_stream(
+                    model=cand,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                    ),
+                )
+                for chunk in stream:
+                    txt = getattr(chunk, "text", None)
+                    if txt:
+                        emitted_any = True
+                        yield txt
+                return
+            except Exception as e:
+                last_err = e
+                if emitted_any or not _is_retryable_model_error(str(e)):
+                    raise
+                logger.warning("Stream failed on %s (%s); falling back…", cand, str(e)[:160])
+        if last_err:
+            raise last_err
+
+    return citations, _gen()
