@@ -31,7 +31,7 @@ A full-stack universal multimodal RAG chatbot powered by **FastAPI**, **React 19
 - **Full STEM & KaTeX Math Rendering** — Powered by `remark-math` + `rehype-katex`. Automatically normalizes `$$...$$`, `\[...\]`, `\(...\)`, `\begin{aligned|cases|pmatrix|bmatrix|matrix|vmatrix}...\end{aligned|...}`, and standalone equations into crisp centered display blocks (no overlapping fractions).
 - **Mic Voice-to-Text Input** — Built-in microphone button in the chat composer using the browser's Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) with live interim transcription.
 - **Mobile & Multi-Device Friendly** — Uses dynamic viewport height (`100dvh`), `viewport-fit=cover`, adaptive header sizing, and a slide-over sidebar drawer with backdrop on mobile (`< 768px`) alongside the floating glass panel layout on desktop.
-- **Matched Light & Dark Themes** — Smooth **0.65s circular View Transitions ripple** expanding from the Moon/Sun toggle button.
+- **Matched Light & Dark Themes** — Smooth **0.80s circular View Transitions ripple** expanding from the Moon/Sun toggle button.
 - **Multiple Chats, Rename & Delete Confirmation** — Persistent notebooks and chats with auto-titling, rename modals (with FTS5 sync), and confirmation dialogs before destructive actions.
 - **Resilient Gemini Client** — Pinned to `v1beta` with automatic model fallback on `404`/`429`/`503` and cooldown caching (default `gemini-3.5-flash-lite`).
 
