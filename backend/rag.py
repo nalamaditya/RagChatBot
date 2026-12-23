@@ -547,7 +547,9 @@ def build_rag_prompt(
         "You are Recallio, an expert multimodal research assistant that answers questions accurately "
         "from YouTube videos, playlists, web links, PDFs, documents, spreadsheets, slides, images, and text.\n\n"
         f"{grounding_rule}\n\n"
-        f"TASK MODE: {mode_instruction}"
+        f"TASK MODE: {mode_instruction}\n\n"
+        "FORMATTING: Write math, dimensions, and model names in plain readable text/Unicode "
+        "(e.g., `28 × 28`, `18 ms - 4.2 ms = 13.8 ms`, `QG-9000`), never `$...$` or `$$...$$` LaTeX delimiters."
     )
 
     catalog_block = ""
@@ -766,10 +768,11 @@ def evaluate_rag_response(
     a_tokens = _content_tokens(answer)
     ans_clean = (answer or "").strip()
     is_refusal = "couldn't find enough information" in ans_clean.lower() or "could not find" in ans_clean.lower()
+    has_web_cits = any((c.get("metadata") or {}).get("is_web") for c in citations)
     is_web_general = (
         "(general context)" in ans_clean.lower()
         or "(from web)" in ans_clean.lower()
-        or any((c.get("metadata") or {}).get("is_web") for c in citations)
+        or has_web_cits
     )
 
     local_cits = [c for c in citations if not (c.get("metadata") or {}).get("is_web")]
@@ -794,16 +797,22 @@ def evaluate_rag_response(
 
         div_bonus = min(15.0, distinct_srcs * 3.0)
         rq = round(min(99, max(20, 0.55 * sem_part + 0.35 * (overlap_q_ctx * 100.0) + div_bonus)))
+    elif has_web_cits and not strict_grounding:
+        rq = 80
+    elif is_web_general and not strict_grounding:
+        rq = 0
     else:
-        rq = 100 if is_web_general and not strict_grounding else (35 if strict_grounding else 0)
+        rq = 35 if strict_grounding else 0
 
     # 2. Context Coverage (0-100)
     if local_cits:
         q_cov = len(q_tokens & ctx_tokens) / max(1, len(q_tokens)) if q_tokens else 0.8
         chunk_factor = min(1.0, len(local_cits) / 4.0)
         context_score = round(min(99, max(25, (0.65 * q_cov + 0.35 * chunk_factor) * 100.0)))
-    elif is_web_general and not strict_grounding:
+    elif has_web_cits and not strict_grounding:
         context_score = 72
+    elif is_web_general and not strict_grounding:
+        context_score = 0
     else:
         context_score = 25 if is_refusal else 15
 
