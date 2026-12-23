@@ -19,6 +19,8 @@ import {
   ListVideo,
   Loader2,
   MessageSquare,
+  Mic,
+  MicOff,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -191,6 +193,69 @@ export default function App() {
     setToast(msg)
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3500)
   }
+
+  // Voice-to-text (Web Speech API)
+  const [listening, setListening] = useState(false)
+  const recognitionRef = useRef<any>(null)
+  const voicePrefixRef = useRef('')
+
+  const stopVoiceInput = () => {
+    try {
+      recognitionRef.current?.stop()
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null
+    setListening(false)
+  }
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      stopVoiceInput()
+      return
+    }
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SpeechRec) {
+      showToast('Voice input is not supported in this browser — try Chrome or Edge.')
+      return
+    }
+    const rec = new SpeechRec()
+    rec.continuous = true
+    rec.interimResults = true
+    rec.lang = navigator.language || 'en-US'
+    voicePrefixRef.current = question.trim() ? question.trimEnd() + ' ' : ''
+
+    rec.onresult = (event: any) => {
+      let transcript = ''
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript
+      }
+      setQuestion(voicePrefixRef.current + transcript)
+    }
+    rec.onerror = (event: any) => {
+      if (event?.error && event.error !== 'aborted' && event.error !== 'no-speech') {
+        showToast(`Mic error: ${event.error}`)
+      }
+      setListening(false)
+      recognitionRef.current = null
+    }
+    rec.onend = () => {
+      setListening(false)
+      recognitionRef.current = null
+    }
+
+    recognitionRef.current = rec
+    setListening(true)
+    try {
+      rec.start()
+    } catch {
+      setListening(false)
+      recognitionRef.current = null
+      showToast('Could not start microphone.')
+    }
+  }
+
+  useEffect(() => () => stopVoiceInput(), [])
 
   useEffect(() => {
     api.getSettings().then((s) => {
@@ -1226,6 +1291,19 @@ export default function App() {
               >
                 <ImagePlus className="w-4 h-4" />
               </button>
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                title={listening ? 'Stop voice input' : 'Speak your prompt (Mic)'}
+                aria-label={listening ? 'Stop voice input' : 'Speak your prompt'}
+                className={`p-2 rounded-xl transition cursor-pointer shrink-0 ${
+                  listening
+                    ? 'bg-red-50 text-red-600 border border-red-200 animate-pulse'
+                    : 't-muted hover:text-[var(--text-primary)] hover:bg-[var(--bg-soft-hover)]'
+                }`}
+              >
+                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
               <textarea
                 rows={1}
                 value={question}
@@ -1233,10 +1311,11 @@ export default function App() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
+                    if (listening) stopVoiceInput()
                     handleSend()
                   }
                 }}
-                placeholder={MODES.find((m) => m.id === mode)?.promptHint}
+                placeholder={listening ? 'Listening… speak your prompt' : MODES.find((m) => m.id === mode)?.promptHint}
                 className="flex-1 bg-transparent text-sm t-primary placeholder-[var(--text-faint)] resize-none focus:outline-none py-1.5 max-h-36 leading-relaxed"
               />
               {streaming ? (
@@ -1249,7 +1328,10 @@ export default function App() {
               ) : (
                 <button
                   disabled={!question.trim()}
-                  onClick={() => handleSend()}
+                  onClick={() => {
+                    if (listening) stopVoiceInput()
+                    handleSend()
+                  }}
                   className="water-drop-primary p-2 rounded-xl disabled:opacity-40 cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />

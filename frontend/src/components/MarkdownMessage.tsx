@@ -45,18 +45,27 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   )
 }
 
-/** Ensure standalone math lines ($$...$$ or single-line $...$ with \frac/\int) render as centered display math. */
+/** Normalize LaTeX delimiters (\[...\], \(...\), \begin{...}, and standalone $...$) for remark-math + KaTeX. */
 function normalizeMathBlocks(md: string): string {
   const parts = md.split(/(```[\s\S]*?```|`[^`\n]+`)/g)
   return parts
     .map((part, i) => {
       if (i % 2 === 1) return part
-      // 1. Ensure $$...$$ on one line becomes multi-line block for remark-math
-      let out = part.replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`)
-      // 2. Upgrade standalone $...$ lines containing \frac or \int to display math $$...$$
-      out = out.replace(/^[ \t]*\$([^$\n]*(?:\\frac|\\int|\\sum|\\prod|\\lim)[^$\n]*)\$[ \t]*$/gm, (_m, inner) => {
-        return `\n$$\n${inner.trim()}\n$$\n`
-      })
+      // 1. Convert \[ ... \] display math and \( ... \) inline math
+      let out = part.replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`)
+      out = out.replace(/\\\(([^\n]+?)\\\)/g, (_m, inner) => `$${inner.trim()}$`)
+      // 2. Ensure $$...$$ on one line becomes multi-line block for remark-math
+      out = out.replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`)
+      // 3. Wrap bare \begin{aligned|cases|pmatrix|bmatrix|matrix|vmatrix|equation|gather} blocks if not already in $$
+      out = out.replace(
+        /(^|\n)[ \t]*(\\begin\{(aligned|cases|pmatrix|bmatrix|matrix|vmatrix|equation\*?|gather\*?)\}[\s\S]*?\\end\{\3\})[ \t]*(?=\n|$)/g,
+        (_m, lead, env) => `${lead}\n$$\n${env.trim()}\n$$\n`,
+      )
+      // 4. Upgrade standalone $...$ lines containing tall math operators to display math $$...$$
+      out = out.replace(
+        /^[ \t]*\$([^$\n]*(?:\\frac|\\dfrac|\\int|\\sum|\\prod|\\lim|\\sqrt|\\binom|\\begin\{|\\boxed|\\partial|\\nabla)[^$\n]*)\$[ \t]*$/gm,
+        (_m, inner) => `\n$$\n${inner.trim()}\n$$\n`,
+      )
       return out
     })
     .join('')
