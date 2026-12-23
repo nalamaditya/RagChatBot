@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Activity,
   AlertCircle,
@@ -124,6 +125,49 @@ export default function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const composerMenusRef = useRef<HTMLDivElement>(null)
+
+  function handleToggleTheme(e: React.MouseEvent<HTMLButtonElement>) {
+    const next: 'light' | 'dark' = theme === 'light' ? 'dark' : 'light'
+    const btn = e.currentTarget
+    const rect = btn.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    )
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> }
+    }
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    if (!doc.startViewTransition || reduced) {
+      setTheme(next)
+      return
+    }
+
+    const transition = doc.startViewTransition(() => {
+      document.documentElement.setAttribute('data-theme', next)
+      flushSync(() => setTheme(next))
+    })
+
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 550,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+    })
+  }
 
   // Derived flags for API calls
   const strictGrounding = groundingMode === 'sources_only'
@@ -816,9 +860,9 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              onClick={handleToggleTheme}
               title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-              className="water-drop p-2 rounded-xl cursor-pointer"
+              className="water-drop p-2 rounded-xl cursor-pointer transition-transform active:scale-90"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#FFD84D]" />}
             </button>
