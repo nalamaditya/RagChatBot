@@ -48,7 +48,7 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
   return (
     <div className="fixed inset-y-3 right-3 z-40 w-[calc(100%-1.5rem)] max-w-md liquid-glass-strong rounded-2xl flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-white/75 flex items-start justify-between gap-3">
+      <div className="px-4 py-3.5 border-b b-subtle flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
             {source && <SourceIcon type={source.source_type} className="w-4 h-4 shrink-0" />}
@@ -63,18 +63,18 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
               </span>
             )}
           </div>
-          <h3 className="text-sm font-semibold text-slate-900 truncate">
+          <h3 className="text-sm font-semibold t-primary truncate">
             {source?.title || activeCitation?.source_title || 'Source Inspector'}
           </h3>
           {source?.group_title && (
-            <div className="text-[11px] text-rose-600 mt-0.5 truncate">
+            <div className="text-[11px] text-rose-500 mt-0.5 truncate">
               Playlist: {source.group_title}
             </div>
           )}
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer shrink-0"
+          className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -135,40 +135,40 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
 
           {/* Stats */}
           <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="p-2 rounded-2xl water-drop">
-              <div className="text-sm font-semibold text-slate-900">{source.chunk_count}</div>
-              <div className="text-[10px] text-slate-500">Chunks</div>
+            <div className="p-2 rounded-xl water-drop">
+              <div className="text-sm font-semibold t-primary">{source.chunk_count}</div>
+              <div className="text-[10px] t-muted">Chunks</div>
             </div>
-            <div className="p-2 rounded-2xl water-drop">
-              <div className="text-sm font-semibold text-slate-900">
+            <div className="p-2 rounded-xl water-drop">
+              <div className="text-sm font-semibold t-primary">
                 {source.char_count > 1000 ? `${(source.char_count / 1000).toFixed(1)}k` : source.char_count}
               </div>
-              <div className="text-[10px] text-slate-500">Chars</div>
+              <div className="text-[10px] t-muted">Chars</div>
             </div>
-            <div className="p-2 rounded-2xl water-drop">
-              <div className="text-sm font-semibold text-slate-900">
+            <div className="p-2 rounded-xl water-drop">
+              <div className="text-sm font-semibold t-primary">
                 {source.metadata?.pages || source.metadata?.slides || source.metadata?.language || 'OK'}
               </div>
-              <div className="text-[10px] text-slate-500">
+              <div className="text-[10px] t-muted">
                 {source.metadata?.pages ? 'Pages' : source.metadata?.slides ? 'Slides' : source.metadata?.language ? 'Lang' : 'Status'}
               </div>
             </div>
           </div>
 
           {/* Toggle view */}
-          <div className="flex gap-1 p-1 rounded-2xl bg-white/55 border border-white/80">
+          <div className="flex gap-1 p-1 rounded-xl bg-soft border b-subtle">
             <button
               onClick={() => setView('chunks')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                view === 'chunks' ? 'water-drop text-sky-700 font-semibold' : 'text-slate-600 hover:text-slate-900'
+              className={`flex-1 py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                view === 'chunks' ? 'menu-item-active font-semibold' : 't-muted hover:text-[var(--text-primary)]'
               }`}
             >
               <Layers className="w-3.5 h-3.5" /> Indexed Chunks ({chunks.length})
             </button>
             <button
               onClick={() => setView('full')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
-                view === 'full' ? 'water-drop text-sky-700 font-semibold' : 'text-slate-600 hover:text-slate-900'
+              className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                view === 'full' ? 'menu-item-active font-semibold' : 't-muted hover:text-[var(--text-primary)]'
               }`}
             >
               Full Text
@@ -183,14 +183,14 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
                   <div
                     id={`chunk-${ch.id}`}
                     key={ch.id}
-                    className={`p-3 rounded-2xl border text-xs leading-relaxed transition ${
+                    className={`p-3 rounded-xl border text-xs leading-relaxed transition ${
                       isHighlighted
-                        ? 'bg-[#FFFBE6] border-[#F2D55E] ring-2 ring-[#FFD84D]/35'
-                        : 'bg-[#F7F8F3] border-[#E9EBE3]'
+                        ? 'menu-item-active border-[var(--accent-soft-border)] ring-2 ring-[#FFD84D]/30'
+                        : 'bg-soft b-subtle'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5 text-[10.5px]">
-                      <span className="font-semibold text-sky-700">
+                      <span className="font-semibold t-primary">
                         Chunk #{ch.chunk_index + 1}
                         {ch.metadata?.label ? ` · ${ch.metadata.label}` : ''}
                       </span>
@@ -199,19 +199,19 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
                           href={ch.metadata.timestamp_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-rose-600 hover:text-rose-700 inline-flex items-center gap-0.5 font-medium"
+                          className="text-rose-500 hover:underline inline-flex items-center gap-0.5 font-medium"
                         >
                           {ch.metadata.timestamp_label || 'Open'} <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       )}
                     </div>
-                    <div className="text-slate-700 whitespace-pre-wrap break-words">{ch.content}</div>
+                    <div className="t-secondary whitespace-pre-wrap break-words">{ch.content}</div>
                   </div>
                 )
               })}
             </div>
           ) : (
-            <pre className="p-3.5 rounded-2xl bg-white/75 border border-white/90 text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed font-sans">
+            <pre className="p-3.5 rounded-xl bg-soft border b-subtle text-xs t-secondary whitespace-pre-wrap break-words leading-relaxed font-sans">
               {source.full_text || 'No text available.'}
             </pre>
           )}

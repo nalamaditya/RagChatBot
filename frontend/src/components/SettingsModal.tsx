@@ -125,16 +125,16 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-md p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-modal-backdrop backdrop-blur-sm p-4">
       <div className="w-full max-w-lg liquid-glass-strong rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/75">
+        <div className="flex items-center justify-between px-5 py-4 border-b b-subtle">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Settings & Gemini API</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Configure your API key, models, chunking & grounding</p>
+            <h2 className="text-base font-semibold t-primary">Settings & Gemini API</h2>
+            <p className="text-xs t-muted mt-0.5">Configure your API key, models, chunking & grounding</p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer"
+            className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -144,14 +144,14 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
           {/* API Key */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-700 inline-flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-sky-600" /> Gemini API Key
+              <label className="text-xs font-medium t-secondary inline-flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 t-primary" /> Gemini API Key
               </label>
               <a
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[11px] text-sky-600 hover:text-sky-700 underline font-medium"
+                className="text-[11px] t-primary underline decoration-[#EAB308] underline-offset-2 font-medium"
               >
                 Get free key →
               </a>
@@ -163,12 +163,12 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
                   value={apiKeyInput}
                   onChange={(e) => setApiKeyInput(e.target.value)}
                   placeholder="AIzaSy..."
-                  className="w-full px-3 py-2 pr-9 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs font-mono text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-400"
+                  className="surface-input w-full px-3 py-2 pr-9 rounded-xl text-xs font-mono"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 t-muted hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -177,7 +177,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
                 type="button"
                 disabled={testing}
                 onClick={handleTest}
-                className="water-drop px-4 py-2 rounded-2xl text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="water-drop px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 {testing && <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" />}
                 Test
@@ -223,12 +223,12 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
           {/* Models */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Chat & Vision Model</label>
+              <label className="block text-xs font-medium t-secondary mb-1">Chat & Vision Model</label>
               <input
                 list="gemini-models"
                 value={form.chat_model}
                 onChange={(e) => setForm({ ...form, chat_model: e.target.value, vision_model: e.target.value })}
-                className="w-full px-3 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs text-slate-800 focus:outline-none focus:border-sky-400"
+                className="surface-input w-full px-3 py-2 rounded-xl text-xs"
               />
               <datalist id="gemini-models">
                 {models.map((m) => (
@@ -237,12 +237,12 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               </datalist>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Embedding Model</label>
+              <label className="block text-xs font-medium t-secondary mb-1">Embedding Model</label>
               <input
                 list="gemini-emb-models"
                 value={form.embedding_model}
                 onChange={(e) => setForm({ ...form, embedding_model: e.target.value })}
-                className="w-full px-3 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs text-slate-800 focus:outline-none focus:border-sky-400"
+                className="surface-input w-full px-3 py-2 rounded-xl text-xs"
               />
               <datalist id="gemini-emb-models">
                 {embModels.map((m) => (
@@ -255,7 +255,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
           {/* RAG Parameters */}
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-slate-700 mb-1">Chunk Size</label>
+              <label className="block text-[11px] font-medium t-secondary mb-1">Chunk Size</label>
               <input
                 type="number"
                 min={300}
@@ -263,11 +263,11 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
                 step={100}
                 value={form.chunk_size}
                 onChange={(e) => setForm({ ...form, chunk_size: Number(e.target.value) || 1000 })}
-                className="w-full px-3 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs text-slate-800"
+                className="surface-input w-full px-3 py-2 rounded-xl text-xs"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-700 mb-1">Overlap</label>
+              <label className="block text-[11px] font-medium t-secondary mb-1">Overlap</label>
               <input
                 type="number"
                 min={0}
@@ -275,29 +275,29 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
                 step={20}
                 value={form.chunk_overlap}
                 onChange={(e) => setForm({ ...form, chunk_overlap: Number(e.target.value) || 180 })}
-                className="w-full px-3 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs text-slate-800"
+                className="surface-input w-full px-3 py-2 rounded-xl text-xs"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-700 mb-1">Top-K Chunks</label>
+              <label className="block text-[11px] font-medium t-secondary mb-1">Top-K Chunks</label>
               <input
                 type="number"
                 min={2}
                 max={24}
                 value={form.top_k}
                 onChange={(e) => setForm({ ...form, top_k: Number(e.target.value) || 8 })}
-                className="w-full px-3 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-xs text-slate-800"
+                className="surface-input w-full px-3 py-2 rounded-xl text-xs"
               />
             </div>
           </div>
 
           {/* Web Search toggle */}
-          <label className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-white/60 border border-white/90 cursor-pointer">
+          <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-soft border b-subtle cursor-pointer">
             <div>
-              <div className="text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-sky-600" /> Live Web Search (Internet)
+              <div className="text-xs font-semibold t-primary inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 t-primary" /> Live Web Search (Internet)
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] t-muted mt-0.5">
                 Let Gemini search Google in real time when your sources don&apos;t cover everything (Hybrid mode).
               </div>
             </div>
@@ -305,17 +305,17 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="checkbox"
               checked={form.web_search}
               onChange={(e) => setForm({ ...form, web_search: e.target.checked })}
-              className="mt-1 accent-[#18181B] w-4 h-4"
+              className="mt-1 accent-[#FFD84D] w-4 h-4"
             />
           </label>
 
           {/* Grounding toggle */}
-          <label className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-white/60 border border-white/90 cursor-pointer">
+          <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-soft border b-subtle cursor-pointer">
             <div>
-              <div className="text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Strict Source Grounding
+              <div className="text-xs font-semibold t-primary inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Strict Source Grounding
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] t-muted mt-0.5">
                 Turn ON to lock answers strictly to your uploaded/linked sources. Leave OFF for hybrid answers (sources + web/AI).
               </div>
             </div>
@@ -323,15 +323,15 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="checkbox"
               checked={form.strict_grounding}
               onChange={(e) => setForm({ ...form, strict_grounding: e.target.checked })}
-              className="mt-1 accent-[#18181B] w-4 h-4"
+              className="mt-1 accent-[#FFD84D] w-4 h-4"
             />
           </label>
 
           {/* Re-index embeddings */}
-          <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/60 border border-white/90">
+          <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-soft border b-subtle">
             <div>
-              <div className="text-xs font-semibold text-slate-800">Re-index Missing Embeddings</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-xs font-semibold t-primary">Re-index Missing Embeddings</div>
+              <div className="text-[11px] t-muted mt-0.5">
                 {reindexMsg || 'Backfill vector embeddings for sources added before setting your key.'}
               </div>
             </div>
@@ -339,25 +339,25 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="button"
               disabled={reindexing}
               onClick={handleReindex}
-              className="water-drop shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-700 cursor-pointer"
+              className="water-drop shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? 'animate-spin text-sky-600' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? 'animate-spin' : ''}`} />
               Re-index
             </button>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/75 bg-white/40">
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t b-subtle bg-soft">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-2xl text-xs font-medium text-slate-600 hover:bg-white/70 transition cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-medium t-secondary hover:bg-[var(--bg-soft-hover)] transition cursor-pointer"
           >
             Cancel
           </button>
           <button
             disabled={saving}
             onClick={handleSave}
-            className="water-drop-primary inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-semibold text-white cursor-pointer"
+            className="water-drop-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
           >
             {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Save Settings

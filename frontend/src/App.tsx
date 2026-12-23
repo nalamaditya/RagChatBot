@@ -17,6 +17,7 @@ import {
   ListVideo,
   Loader2,
   MessageSquare,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Square,
   StopCircle,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react'
@@ -41,9 +43,9 @@ import type { ChatMessage, ChatMode, Citation, Notebook, Settings, SourceItem } 
 type GroundingMode = 'hybrid_web' | 'hybrid' | 'sources_only'
 
 const GROUNDING_MODES: { id: GroundingMode; label: string; desc: string; icon: any; color: string }[] = [
-  { id: 'hybrid_web', label: 'Hybrid + Web', desc: 'Files first, then live web', icon: Globe, color: 'text-[#18181B]' },
-  { id: 'hybrid', label: 'Hybrid', desc: 'Files first, then AI knowledge', icon: Sparkles, color: 'text-zinc-700' },
-  { id: 'sources_only', label: 'Sources only', desc: 'Strictly from your files', icon: ShieldCheck, color: 'text-[#15803D]' },
+  { id: 'hybrid_web', label: 'Hybrid + Web', desc: 'Files first, then live web', icon: Globe, color: 't-primary' },
+  { id: 'hybrid', label: 'Hybrid', desc: 'Files first, then AI knowledge', icon: Sparkles, color: 't-secondary' },
+  { id: 'sources_only', label: 'Sources only', desc: 'Strictly from your files', icon: ShieldCheck, color: 'text-emerald-500' },
 ]
 
 const MODES: { id: ChatMode; label: string; desc: string; icon: any; promptHint: string }[] = [
@@ -61,6 +63,20 @@ export default function App() {
   const [sources, setSources] = useState<SourceItem[]>([])
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('recallio-theme') === 'dark' ? 'dark' : 'light'
+    } catch {
+      return 'light'
+    }
+  })
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    try {
+      localStorage.setItem('recallio-theme', theme)
+    } catch {}
+  }, [theme])
 
   // Modals / Drawers
   const [showAddSource, setShowAddSource] = useState(false)
@@ -300,7 +316,7 @@ export default function App() {
   ]
 
   return (
-    <div className="h-screen w-screen flex liquid-canvas text-[#18181B] overflow-hidden p-3 gap-3">
+    <div className="h-screen w-screen flex liquid-canvas t-primary overflow-hidden p-3 gap-3">
       {/* Sidebar */}
       <aside
         className={`${
@@ -309,21 +325,21 @@ export default function App() {
       >
         <div className="w-80 flex flex-col h-full">
           {/* Brand + Notebook Switcher */}
-          <div className="p-4 border-b border-[#ECEEE7]">
+          <div className="p-4 border-b b-subtle">
             <div className="flex items-center justify-between mb-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#18181B] flex items-center justify-center">
-                  <Droplets className="w-4 h-4 text-[#FFD84D]" />
+                <div className="w-9 h-9 rounded-xl logo-badge flex items-center justify-center">
+                  <Droplets className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold tracking-tight text-[#18181B] leading-none">Recallio</div>
-                  <div className="text-[10.5px] text-zinc-500 mt-0.5">Minimal Multimodal RAG</div>
+                  <div className="text-sm font-bold tracking-tight t-primary leading-none">Recallio</div>
+                  <div className="text-[10.5px] t-muted mt-0.5">Minimal Multimodal RAG</div>
                 </div>
               </div>
               <button
                 onClick={() => setSidebarOpen(false)}
                 title="Collapse sidebar"
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-[#18181B] hover:bg-[#F4F5F0] transition cursor-pointer"
+                className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer"
               >
                 <PanelLeftClose className="w-4 h-4" />
               </button>
@@ -336,10 +352,10 @@ export default function App() {
                 className="w-full flex items-center justify-between px-3 py-2 rounded-xl water-drop text-xs cursor-pointer"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <BookOpen className="w-3.5 h-3.5 text-[#18181B] shrink-0" />
-                  <span className="font-semibold text-[#18181B] truncate">{activeNotebook?.name || 'Notebook'}</span>
+                  <BookOpen className="w-3.5 h-3.5 t-primary shrink-0" />
+                  <span className="font-semibold t-primary truncate">{activeNotebook?.name || 'Notebook'}</span>
                 </div>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 t-muted shrink-0" />
               </button>
 
               {showNbMenu && (
@@ -349,7 +365,7 @@ export default function App() {
                       <div
                         key={nb.id}
                         className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-xs cursor-pointer group transition ${
-                          nb.id === activeNotebookId ? 'bg-[#FFF3B8] text-[#18181B]' : 'text-zinc-700 hover:bg-[#F4F5F0]'
+                          nb.id === activeNotebookId ? 'menu-item-active' : 'menu-item-idle'
                         }`}
                         onClick={() => {
                           setActiveNotebookId(nb.id)
@@ -358,7 +374,7 @@ export default function App() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-semibold">{nb.name}</div>
-                          <div className="text-[10px] text-zinc-500">
+                          <div className="text-[10px] t-muted">
                             {nb.source_count} sources · {nb.total_chunks} chunks
                           </div>
                         </div>
@@ -368,7 +384,7 @@ export default function App() {
                               e.stopPropagation()
                               handleDeleteNotebook(nb.id)
                             }}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                            className="opacity-0 group-hover:opacity-100 p-1 t-muted hover:text-red-500 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -376,7 +392,7 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                  <div className="border-t border-[#ECEEE7] pt-1.5">
+                  <div className="border-t b-subtle pt-1.5">
                     {creatingNb ? (
                       <div className="flex gap-1">
                         <input
@@ -385,7 +401,7 @@ export default function App() {
                           onChange={(e) => setNewNbName(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && handleCreateNotebook()}
                           placeholder="Notebook name…"
-                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F4F5F0] border border-[#E7E9E1] text-xs text-[#18181B] focus:outline-none focus:border-[#18181B]"
+                          className="surface-input flex-1 px-2.5 py-1.5 rounded-lg text-xs"
                         />
                         <button
                           onClick={handleCreateNotebook}
@@ -397,7 +413,7 @@ export default function App() {
                     ) : (
                       <button
                         onClick={() => setCreatingNb(true)}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#18181B] hover:bg-[#F4F5F0] transition cursor-pointer"
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium t-primary hover:bg-[var(--bg-soft)] transition cursor-pointer"
                       >
                         <FolderPlus className="w-3.5 h-3.5" /> New Notebook
                       </button>
@@ -409,7 +425,7 @@ export default function App() {
           </div>
 
           {/* Add Source CTA */}
-          <div className="p-3.5 border-b border-[#ECEEE7] space-y-2">
+          <div className="p-3.5 border-b b-subtle space-y-2">
             <button
               onClick={() => setShowAddSource(true)}
               className="w-full py-2.5 px-3 rounded-xl water-drop-primary text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
@@ -418,15 +434,15 @@ export default function App() {
             </button>
 
             {sources.length > 0 && (
-              <div className="flex items-center justify-between text-[11px] text-zinc-500 px-1">
+              <div className="flex items-center justify-between text-[11px] t-muted px-1">
                 <span>
                   {selectedReadySources.length}/{readySources.length} active for RAG
                 </span>
                 <div className="flex gap-2">
-                  <button onClick={() => handleToggleAll(true)} className="hover:text-[#18181B] font-medium cursor-pointer">
+                  <button onClick={() => handleToggleAll(true)} className="hover:text-[var(--text-primary)] font-medium cursor-pointer">
                     All
                   </button>
-                  <button onClick={() => handleToggleAll(false)} className="hover:text-[#18181B] font-medium cursor-pointer">
+                  <button onClick={() => handleToggleAll(false)} className="hover:text-[var(--text-primary)] font-medium cursor-pointer">
                     None
                   </button>
                 </div>
@@ -438,11 +454,11 @@ export default function App() {
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
             {sources.length === 0 ? (
               <div className="text-center py-10 px-4">
-                <div className="w-11 h-11 rounded-full water-drop flex items-center justify-center mx-auto mb-3 text-sky-600">
+                <div className="w-11 h-11 rounded-xl water-drop flex items-center justify-center mx-auto mb-3 t-primary">
                   <BookOpen className="w-5 h-5" />
                 </div>
-                <div className="text-xs font-semibold text-slate-700">No sources yet</div>
-                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                <div className="text-xs font-semibold t-primary">No sources yet</div>
+                <p className="text-[11px] t-muted mt-1 leading-relaxed">
                   Add any YouTube video, playlist, web link, PDF, document, spreadsheet, image, or text note.
                 </p>
               </div>
@@ -452,20 +468,20 @@ export default function App() {
                   const collapsed = !!collapsedGroups[grp.groupId]
                   const readyCount = grp.items.filter((i) => i.status === 'ready').length
                   return (
-                    <div key={grp.groupId} className="rounded-2xl border border-white/80 bg-white/45 overflow-hidden">
+                    <div key={grp.groupId} className="rounded-xl border b-subtle bg-soft overflow-hidden">
                       <button
                         onClick={() => setCollapsedGroups((p) => ({ ...p, [grp.groupId]: !collapsed }))}
-                        className="w-full px-2.5 py-2 flex items-center gap-2 hover:bg-white/60 text-left transition cursor-pointer"
+                        className="w-full px-2.5 py-2 flex items-center gap-2 hover:bg-[var(--bg-soft-hover)] text-left transition cursor-pointer"
                       >
                         {collapsed ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 t-muted shrink-0" />
                         ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <ChevronDown className="w-3.5 h-3.5 t-muted shrink-0" />
                         )}
                         <ListVideo className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-800 truncate">{grp.groupTitle}</div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-xs font-semibold t-primary truncate">{grp.groupTitle}</div>
+                          <div className="text-[10px] t-muted">
                             Playlist · {readyCount}/{grp.items.length} ready
                           </div>
                         </div>
@@ -513,27 +529,27 @@ export default function App() {
       {/* Main Chat Panel */}
       <main className="flex-1 flex flex-col min-w-0 h-full liquid-glass rounded-2xl overflow-hidden relative z-10">
         {/* Top Bar */}
-        <header className="h-14 shrink-0 px-5 border-b border-[#ECEEE7] bg-[#FDFDFB] flex items-center justify-between gap-3">
+        <header className="h-14 shrink-0 px-5 border-b b-subtle bg-panel flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-[#18181B] hover:bg-[#F4F5F0] transition cursor-pointer"
+                className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer"
               >
                 <PanelLeftOpen className="w-4 h-4" />
               </button>
             )}
-            <h1 className="text-sm font-semibold text-[#18181B] truncate">{activeNotebook?.name || 'Recallio'}</h1>
+            <h1 className="text-sm font-semibold t-primary truncate">{activeNotebook?.name || 'Recallio'}</h1>
             {groundingMode === 'sources_only' ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium bg-[#ECFDF3] text-[#15803D] border border-[#D1FADF]">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-green">
                 <ShieldCheck className="w-3 h-3" /> Sources only
               </span>
             ) : groundingMode === 'hybrid' ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium bg-[#F4F5F0] text-[#18181B] border border-[#E7E9E1]">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-neutral">
                 <Sparkles className="w-3 h-3" /> Hybrid
               </span>
             ) : (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium bg-[#FFF6C9] text-[#18181B] border border-[#F3DC78]">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-amber">
                 <Globe className="w-3 h-3" /> Hybrid + Web
               </span>
             )}
@@ -542,19 +558,25 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowSettings(true)}
-              className={`water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer ${
-                settings?.has_api_key ? 'text-[#18181B]' : 'text-amber-700'
-              }`}
+              className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer"
             >
               <KeyRound className="w-3 h-3" />
               {settings?.has_api_key ? settings.chat_model : 'Add Gemini Key'}
+            </button>
+
+            <button
+              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+              className="water-drop p-2 rounded-xl cursor-pointer"
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[#FFD84D]" />}
             </button>
 
             {messages.length > 0 && (
               <button
                 onClick={handleClearChat}
                 title="Clear conversation"
-                className="p-2 rounded-xl bg-white border border-[#ECEEE7] text-red-500 hover:bg-red-50 transition cursor-pointer"
+                className="danger-icon-btn p-2 rounded-xl transition cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -563,7 +585,7 @@ export default function App() {
             <button
               onClick={() => setShowSettings(true)}
               title="Settings"
-              className="p-2 rounded-xl bg-[#FFD84D] text-[#18181B] border border-[#F3C936] hover:bg-[#FACC15] transition cursor-pointer"
+              className="water-drop-primary p-2 rounded-xl cursor-pointer"
             >
               <SettingsIcon className="w-4 h-4" />
             </button>
@@ -575,17 +597,17 @@ export default function App() {
           <div className="max-w-3xl mx-auto space-y-6">
             {messages.length === 0 && !streaming ? (
               <div className="pt-8 pb-6 text-center space-y-6">
-                <div className="w-14 h-14 rounded-2xl bg-[#18181B] flex items-center justify-center mx-auto">
-                  <Droplets className="w-6 h-6 text-[#FFD84D]" />
+                <div className="w-14 h-14 rounded-2xl logo-badge flex items-center justify-center mx-auto">
+                  <Droplets className="w-6 h-6" />
                 </div>
                 <div className="space-y-2 max-w-lg mx-auto">
-                  <h2 className="text-2xl font-semibold text-[#18181B] tracking-tight">Ask anything from your sources</h2>
-                  <p className="text-sm text-zinc-500 leading-relaxed">
+                  <h2 className="text-2xl font-semibold t-primary tracking-tight">Ask anything from your sources</h2>
+                  <p className="text-sm t-muted leading-relaxed">
                     Drop YouTube videos, full playlists, web links, PDFs, Word docs, PowerPoints, spreadsheets, images, or plain text — and get accurate, cited answers.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-zinc-700">
+                <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] t-secondary">
                   {['YouTube Videos', 'Full Playlists', 'Web Links', 'PDF & OCR', 'DOCX / PPTX / XLSX', 'Images (Vision)', 'Plain Text'].map(
                     (badge) => (
                       <span key={badge} className="water-drop px-3 py-1 rounded-lg font-medium">
@@ -610,8 +632,8 @@ export default function App() {
                         onClick={() => handleSend(sp.prompt, sp.mode)}
                         className="water-drop p-3.5 rounded-xl text-left cursor-pointer group"
                       >
-                        <div className="text-xs font-semibold text-[#18181B]">{sp.label}</div>
-                        <div className="text-[11px] text-zinc-500 mt-1 line-clamp-2">{sp.prompt}</div>
+                        <div className="text-xs font-semibold t-primary">{sp.label}</div>
+                        <div className="text-[11px] t-muted mt-1 line-clamp-2">{sp.prompt}</div>
                       </button>
                     ))}
                   </div>
@@ -630,7 +652,7 @@ export default function App() {
                                 key={i}
                                 src={att.url}
                                 alt={att.name}
-                                className="w-28 h-28 object-cover rounded-xl border border-[#ECEEE7]"
+                                className="w-28 h-28 object-cover rounded-xl border b-subtle"
                               />
                             ))}
                           </div>
@@ -645,7 +667,7 @@ export default function App() {
                           <div className="w-7 h-7 rounded-lg bg-[#FFD84D] flex items-center justify-center shrink-0 mt-0.5">
                             <Sparkles className="w-3.5 h-3.5 text-[#18181B]" />
                           </div>
-                          <div className="flex-1 min-w-0 bg-[#F7F8F3] border border-[#ECEEE7] rounded-2xl rounded-tl-sm px-4 py-3.5">
+                          <div className="flex-1 min-w-0 assistant-bubble rounded-2xl rounded-tl-sm px-4 py-3.5">
                             <MarkdownMessage
                               content={msg.content}
                               citations={msg.citations || []}
@@ -653,12 +675,12 @@ export default function App() {
                             />
 
                             {msg.citations && msg.citations.length > 0 && (
-                              <div className="mt-4 pt-3 border-t border-slate-200/80">
+                              <div className="mt-4 pt-3 border-t b-subtle">
                                 <button
                                   onClick={() =>
                                     setExpandedCitations((p) => ({ ...p, [msg.id]: !p[msg.id] }))
                                   }
-                                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 transition cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 text-[11px] font-medium t-muted hover:text-[var(--text-primary)] transition cursor-pointer"
                                 >
                                   {expandedCitations[msg.id] ? (
                                     <ChevronDown className="w-3.5 h-3.5" />
@@ -676,32 +698,32 @@ export default function App() {
                                         <button
                                           key={c.chunk_id}
                                           onClick={() => openCitation(c)}
-                                          className="water-drop p-2.5 rounded-2xl text-left cursor-pointer"
+                                          className="water-drop p-2.5 rounded-xl text-left cursor-pointer"
                                         >
                                           <div className="flex items-center justify-between gap-1.5 mb-1">
                                             <div className="flex items-center gap-1.5 min-w-0">
-                                              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-sky-500/20 text-sky-700 text-[10px] font-bold shrink-0">
+                                              <span className="cite-pill inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-bold shrink-0">
                                                 {c.number}
                                               </span>
                                               <SourceIcon type={c.source_type} className="w-3 h-3 shrink-0" />
-                                              <span className="text-[11px] font-semibold text-slate-800 truncate">
+                                              <span className="text-[11px] font-semibold t-primary truncate">
                                                 {c.source_title}
                                               </span>
                                             </div>
                                             {c.url && c.url.startsWith('http') && (
-                                              <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                              <ExternalLink className="w-3 h-3 t-faint shrink-0" />
                                             )}
                                           </div>
-                                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mb-1">
+                                          <div className="flex items-center gap-1.5 text-[10px] t-muted mb-1">
                                             <span className={sm.color}>{sm.label}</span>
                                             {c.metadata?.timestamp_label && <span>· @{c.metadata.timestamp_label}</span>}
                                             {c.metadata?.page && <span>· Page {c.metadata.page}</span>}
                                             {c.metadata?.slide && <span>· Slide {c.metadata.slide}</span>}
                                             {c.methods?.length > 0 && (
-                                              <span className="ml-auto text-slate-400">{c.methods.join(' + ')}</span>
+                                              <span className="ml-auto t-faint">{c.methods.join(' + ')}</span>
                                             )}
                                           </div>
-                                          <div className="text-[11px] text-slate-600 line-clamp-2">{c.excerpt}</div>
+                                          <div className="text-[11px] t-secondary line-clamp-2">{c.excerpt}</div>
                                         </button>
                                       )
                                     })}
@@ -721,7 +743,7 @@ export default function App() {
                     <div className="w-7 h-7 rounded-lg bg-[#FFD84D] flex items-center justify-center shrink-0 mt-0.5">
                       <Sparkles className="w-3.5 h-3.5 text-[#18181B] animate-pulse" />
                     </div>
-                    <div className="flex-1 min-w-0 bg-[#F7F8F3] border border-[#E7E9E1] rounded-2xl rounded-tl-sm px-4 py-3.5">
+                    <div className="flex-1 min-w-0 assistant-bubble rounded-2xl rounded-tl-sm px-4 py-3.5">
                       {streamText ? (
                         <MarkdownMessage
                           content={streamText}
@@ -729,8 +751,8 @@ export default function App() {
                           onCitationClick={openCitation}
                         />
                       ) : (
-                        <div className="flex items-center gap-2 text-xs text-zinc-500 animate-pulse-soft">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#18181B]" />
+                        <div className="flex items-center gap-2 text-xs t-muted animate-pulse-soft">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin t-primary" />
                           Searching {selectedReadySources.length} source{selectedReadySources.length === 1 ? '' : 's'} & generating answer…
                         </div>
                       )}
@@ -744,7 +766,7 @@ export default function App() {
         </div>
 
         {/* Composer */}
-        <div className="shrink-0 px-4 pb-4 pt-3 border-t border-[#ECEEE7] bg-[#FDFDFB]">
+        <div className="shrink-0 px-4 pb-4 pt-3 border-t b-subtle bg-panel">
           <div className="max-w-3xl mx-auto space-y-2">
             {/* Task Mode & Grounding Mode Dropdowns */}
             <div ref={composerMenusRef} className="flex items-center justify-between gap-2">
@@ -758,18 +780,18 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setOpenMenu((cur) => (cur === 'task' ? null : 'task'))}
-                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold text-slate-800 cursor-pointer"
+                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold cursor-pointer"
                       >
-                        <TaskIcon className="w-3.5 h-3.5 text-[#18181B]" />
+                        <TaskIcon className="w-3.5 h-3.5 t-primary" />
                         <span>{activeTask.label}</span>
-                        <ChevronDown className={`w-3 h-3 text-zinc-500 transition-transform ${openMenu === 'task' ? 'rotate-180' : ''}`} />
+                        <ChevronDown className={`w-3 h-3 t-muted transition-transform ${openMenu === 'task' ? 'rotate-180' : ''}`} />
                       </button>
                     )
                   })()}
 
                   {openMenu === 'task' && (
                     <div className="absolute bottom-full left-0 mb-2 w-56 liquid-glass-strong rounded-xl p-1.5 z-30 space-y-0.5">
-                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider t-faint">
                         Task Mode
                       </div>
                       {MODES.map((m) => {
@@ -784,17 +806,17 @@ export default function App() {
                               setOpenMenu(null)
                             }}
                             className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition cursor-pointer ${
-                              active ? 'bg-[#FFF3B8] text-[#18181B]' : 'text-zinc-700 hover:bg-[#F4F5F0]'
+                              active ? 'menu-item-active' : 'menu-item-idle'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#18181B]' : 'text-zinc-500'}`} />
+                              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 't-primary' : 't-muted'}`} />
                               <div className="min-w-0">
                                 <div className="text-xs font-semibold leading-tight">{m.label}</div>
-                                <div className="text-[10px] text-zinc-500 truncate">{m.desc}</div>
+                                <div className="text-[10px] t-muted truncate">{m.desc}</div>
                               </div>
                             </div>
-                            {active && <Check className="w-3.5 h-3.5 text-[#18181B] shrink-0" />}
+                            {active && <Check className="w-3.5 h-3.5 t-primary shrink-0" />}
                           </button>
                         )
                       })}
@@ -811,18 +833,18 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setOpenMenu((cur) => (cur === 'grounding' ? null : 'grounding'))}
-                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold text-slate-800 cursor-pointer"
+                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold cursor-pointer"
                       >
                         <GIcon className={`w-3.5 h-3.5 ${activeG.color}`} />
                         <span>{activeG.label}</span>
-                        <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform ${openMenu === 'grounding' ? 'rotate-180' : ''}`} />
+                        <ChevronDown className={`w-3 h-3 t-muted transition-transform ${openMenu === 'grounding' ? 'rotate-180' : ''}`} />
                       </button>
                     )
                   })()}
 
                   {openMenu === 'grounding' && (
                     <div className="absolute bottom-full left-0 mb-2 w-60 liquid-glass-strong rounded-xl p-1.5 z-30 space-y-0.5">
-                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider t-faint">
                         Answer Source
                       </div>
                       {GROUNDING_MODES.map((g) => {
@@ -837,17 +859,17 @@ export default function App() {
                               setOpenMenu(null)
                             }}
                             className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition cursor-pointer ${
-                              active ? 'bg-[#FFF3B8] text-[#18181B]' : 'text-zinc-700 hover:bg-[#F4F5F0]'
+                              active ? 'menu-item-active' : 'menu-item-idle'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Icon className={`w-3.5 h-3.5 shrink-0 ${g.color}`} />
                               <div className="min-w-0">
                                 <div className="text-xs font-semibold leading-tight">{g.label}</div>
-                                <div className="text-[10px] text-zinc-500 truncate">{g.desc}</div>
+                                <div className="text-[10px] t-muted truncate">{g.desc}</div>
                               </div>
                             </div>
-                            {active && <Check className="w-3.5 h-3.5 text-[#18181B] shrink-0" />}
+                            {active && <Check className="w-3.5 h-3.5 t-primary shrink-0" />}
                           </button>
                         )
                       })}
@@ -856,7 +878,7 @@ export default function App() {
                 </div>
               </div>
 
-              <span className="text-[11px] text-slate-500 shrink-0 hidden sm:inline">
+              <span className="text-[11px] t-muted shrink-0 hidden sm:inline">
                 {selectedReadySources.length} source{selectedReadySources.length === 1 ? '' : 's'} active
               </span>
             </div>
@@ -882,7 +904,7 @@ export default function App() {
             )}
 
             {/* Input box */}
-            <div className="flex items-end gap-2 p-2 rounded-2xl bg-[#F4F5F0] border border-[#E7E9E1] focus-within:border-[#18181B]/40 focus-within:bg-white transition">
+            <div className="surface-composer flex items-end gap-2 p-2 rounded-2xl transition">
               <input
                 ref={imageInputRef}
                 type="file"
@@ -898,7 +920,7 @@ export default function App() {
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
                 title="Attach an image to this question"
-                className="p-2 rounded-xl text-zinc-500 hover:text-[#18181B] hover:bg-[#ECEEE7] transition cursor-pointer shrink-0"
+                className="p-2 rounded-xl t-muted hover:text-[var(--text-primary)] hover:bg-[var(--bg-soft-hover)] transition cursor-pointer shrink-0"
               >
                 <ImagePlus className="w-4 h-4" />
               </button>
@@ -913,7 +935,7 @@ export default function App() {
                   }
                 }}
                 placeholder={MODES.find((m) => m.id === mode)?.promptHint}
-                className="flex-1 bg-transparent text-sm text-[#18181B] placeholder-zinc-400 resize-none focus:outline-none py-1.5 max-h-36 leading-relaxed"
+                className="flex-1 bg-transparent text-sm t-primary placeholder-[var(--text-faint)] resize-none focus:outline-none py-1.5 max-h-36 leading-relaxed"
               />
               {streaming ? (
                 <button
@@ -974,7 +996,7 @@ export default function App() {
       />
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl liquid-glass-strong text-xs font-semibold text-slate-800">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl liquid-glass-strong text-xs font-semibold t-primary">
           {toast}
         </div>
       )}
@@ -997,23 +1019,23 @@ function SourceRow({
     <div
       className={`group flex items-start gap-2 p-2.5 rounded-xl border transition ${
         source.status === 'error'
-          ? 'bg-red-50/80 border-red-200'
+          ? 'source-card-error'
           : source.selected && source.status === 'ready'
-          ? 'bg-[#F4F5F0] border-[#E9EBE3] hover:bg-[#ECEEE7]'
-          : 'bg-transparent border-transparent hover:bg-[#F4F5F0]/60 opacity-75'
+          ? 'source-card-active'
+          : 'source-card-idle'
       }`}
     >
       <button
         onClick={onToggle}
         disabled={source.status !== 'ready'}
-        className="mt-0.5 text-zinc-400 hover:text-[#18181B] disabled:opacity-30 cursor-pointer shrink-0"
+        className="mt-0.5 t-faint hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer shrink-0"
       >
         {source.status === 'processing' ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#18181B]" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin t-primary" />
         ) : source.status === 'error' ? (
           <AlertCircle className="w-3.5 h-3.5 text-red-500" />
         ) : source.selected ? (
-          <CheckSquare className="w-3.5 h-3.5 text-[#18181B]" />
+          <CheckSquare className="w-3.5 h-3.5 t-primary" />
         ) : (
           <Square className="w-3.5 h-3.5" />
         )}
@@ -1022,17 +1044,17 @@ function SourceRow({
       <button onClick={onInspect} className="flex-1 min-w-0 text-left cursor-pointer">
         <div className="flex items-center gap-1.5">
           <SourceIcon type={source.source_type} className="w-3.5 h-3.5 shrink-0" />
-          <span className="text-xs font-medium text-[#18181B] truncate">{source.title}</span>
+          <span className="text-xs font-medium t-primary truncate">{source.title}</span>
         </div>
         <div className="text-[10px] mt-0.5 truncate">
           {source.status === 'processing' ? (
-            <span className="text-zinc-600">{source.progress_msg || 'Processing…'}</span>
+            <span className="t-secondary">{source.progress_msg || 'Processing…'}</span>
           ) : source.status === 'error' ? (
-            <span className="text-red-600" title={source.error_msg}>
+            <span className="text-red-500" title={source.error_msg}>
               {source.error_msg || 'Failed to index'}
             </span>
           ) : (
-            <span className="text-zinc-500">
+            <span className="t-muted">
               {source.chunk_count} chunk{source.chunk_count === 1 ? '' : 's'}
               {source.has_embeddings ? ' · vector+fts' : ' · keyword'}
               {source.metadata?.ocr_used ? ' · AI OCR' : ''}
@@ -1044,7 +1066,7 @@ function SourceRow({
       <button
         onClick={onDelete}
         title="Remove source"
-        className="opacity-0 group-hover:opacity-100 p-1 rounded-lg bg-white text-red-500 border border-[#ECEEE7] hover:bg-red-50 transition cursor-pointer shrink-0"
+        className="danger-icon-btn opacity-0 group-hover:opacity-100 p-1 rounded-lg transition cursor-pointer shrink-0"
       >
         <Trash2 className="w-3 h-3" />
       </button>

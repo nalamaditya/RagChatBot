@@ -10,8 +10,14 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        const t = localStorage.getItem('recallio-theme') || 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#F6F7F2] text-[#18181B] antialiased selection:bg-[#FFE57F] selection:text-[#18181B]">
+  <body class="antialiased selection:bg-[#FFD84D] selection:text-[#18181B]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

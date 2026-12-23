@@ -117,19 +117,19 @@ export function AddSourceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-md p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-modal-backdrop backdrop-blur-sm p-4">
       <div className="w-full max-w-xl liquid-glass-strong rounded-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/70">
+        <div className="flex items-center justify-between px-5 py-4 border-b b-subtle">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Add Source to Knowledge Base</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h2 className="text-base font-semibold t-primary">Add Source to Knowledge Base</h2>
+            <p className="text-xs t-muted mt-0.5">
               YouTube videos, playlists, URLs, PDFs, Word/PPT/Excel, images, or plain text
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer"
+            className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -151,10 +151,10 @@ export function AddSourceModal({
                   setTab(t.id as Tab)
                   setError('')
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-medium transition cursor-pointer ${
+                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-medium transition cursor-pointer border ${
                   active
-                    ? 'bg-[#FFF3B8] text-[#18181B] font-semibold border border-[#F2D55E]'
-                    : 'bg-[#F4F5F0] text-zinc-600 border border-[#E9EBE3] hover:bg-[#ECEEE7] hover:text-[#18181B]'
+                    ? 'menu-item-active font-semibold border-[var(--accent-soft-border)]'
+                    : 'bg-soft t-muted b-subtle hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -186,7 +186,7 @@ export function AddSourceModal({
           {tab === 'link' && (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium t-secondary mb-1.5">
                   YouTube Video, Playlist, Article, PDF, or Image URL
                 </label>
                 <div className="relative">
@@ -197,7 +197,7 @@ export function AddSourceModal({
                     onChange={(e) => setUrl(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && !busy && submitUrl()}
                     placeholder="https://youtube.com/watch?v=... or /playlist?list=... or https://..."
-                    className="w-full px-3.5 py-2.5 pr-10 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
+                    className="surface-input w-full px-3.5 py-2.5 pr-10 rounded-xl text-sm"
                   />
                   <div className="absolute right-3 top-1/2 -translate-y-1/2">
                     {isPlaylist ? (
@@ -231,17 +231,17 @@ export function AddSourceModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600">
-                <div className="p-2.5 rounded-2xl bg-white/60 border border-white/80">
-                  <div className="text-rose-600 font-semibold mb-0.5">YouTube Video</div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] t-muted">
+                <div className="p-2.5 rounded-xl bg-soft border b-subtle">
+                  <div className="text-rose-500 font-semibold mb-0.5">YouTube Video</div>
                   Timestamped captions + AI fallback
                 </div>
-                <div className="p-2.5 rounded-2xl bg-white/60 border border-white/80">
+                <div className="p-2.5 rounded-xl bg-soft border b-subtle">
                   <div className="text-rose-500 font-semibold mb-0.5">Playlist</div>
                   Batch indexes every video inside
                 </div>
-                <div className="p-2.5 rounded-2xl bg-white/60 border border-white/80">
-                  <div className="text-sky-600 font-semibold mb-0.5">Any Web Link</div>
+                <div className="p-2.5 rounded-xl bg-soft border b-subtle">
+                  <div className="t-primary font-semibold mb-0.5">Any Web Link</div>
                   Articles, docs, direct PDFs & images
                 </div>
               </div>
@@ -279,8 +279,8 @@ export function AddSourceModal({
                 <div className="w-12 h-12 rounded-full water-drop flex items-center justify-center mx-auto mb-3">
                   <Upload className="w-5 h-5 text-sky-600" />
                 </div>
-                <div className="text-sm font-medium text-slate-800">Drop files here or click to browse</div>
-                <div className="text-xs text-slate-500 mt-1">
+                <div className="text-sm font-medium t-primary">Drop files here or click to browse</div>
+                <div className="text-xs t-muted mt-1">
                   PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, HTML, JSON, code & Images (PNG, JPG, WebP…)
                 </div>
               </div>
@@ -315,25 +315,25 @@ export function AddSourceModal({
           {tab === 'text' && (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">Title (optional)</label>
+                <label className="block text-xs font-medium t-secondary mb-1.5">Title (optional)</label>
                 <input
                   type="text"
                   value={textTitle}
                   onChange={(e) => setTextTitle(e.target.value)}
                   placeholder="e.g., Meeting notes, Lecture transcript, Research excerpt…"
-                  className="w-full px-3.5 py-2 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-400"
+                  className="surface-input w-full px-3.5 py-2 rounded-xl text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">Content</label>
+                <label className="block text-xs font-medium t-secondary mb-1.5">Content</label>
                 <textarea
                   rows={7}
                   value={textBody}
                   onChange={(e) => setTextBody(e.target.value)}
                   placeholder="Paste any article, notes, markdown, transcript, code, or raw text here…"
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white/80 border border-white/90 shadow-inner text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-400 resize-none"
+                  className="surface-input w-full px-3.5 py-2.5 rounded-xl text-sm resize-none"
                 />
-                <div className="text-right text-[11px] text-slate-500 mt-1">
+                <div className="text-right text-[11px] t-muted mt-1">
                   {textBody.length.toLocaleString()} characters
                 </div>
               </div>
@@ -348,17 +348,17 @@ export function AddSourceModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/70 bg-white/40">
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t b-subtle bg-soft">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-2xl text-xs font-medium text-slate-600 hover:bg-white/70 transition cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-medium t-secondary hover:bg-[var(--bg-soft-hover)] transition cursor-pointer"
           >
             Cancel
           </button>
           <button
             disabled={busy}
             onClick={() => (tab === 'link' ? submitUrl() : tab === 'upload' ? submitFiles() : submitText())}
-            className="water-drop-primary inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+            className="water-drop-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-60 cursor-pointer"
           >
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {busy
