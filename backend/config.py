@@ -26,7 +26,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "chunk_size": 1000,
     "chunk_overlap": 180,
     "top_k": 8,
-    "strict_grounding": True,
+    "strict_grounding": False,
+    "web_search": True,
     "playlist_max_videos": 25,
     "temperature": 0.2,
 }

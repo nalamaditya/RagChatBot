@@ -14,6 +14,7 @@ logger = logging.getLogger("omnirag.rag")
 # In-memory health cache so we don't waste seconds re-hitting 429/503/404 models on every turn
 _MODEL_COOLDOWN: dict[str, float] = {}
 _LAST_WORKING_MODEL: str | None = None
+_WEB_SEARCH_COOLDOWN_UNTIL: float = 0.0
 
 
 def _mark_model_failed(model: str, err_text: str) -> None:
@@ -475,7 +476,8 @@ def build_rag_prompt(
     question: str,
     chunks: list[dict[str, Any]],
     mode: str = "grounded",
-    strict_grounding: bool = True,
+    strict_grounding: bool = False,
+    web_search: bool = True,
 ) -> tuple[str, str, list[dict[str, Any]]]:
     """Return (system_instruction, user_prompt, citations_list)."""
     citations: list[dict[str, Any]] = []
@@ -521,11 +523,22 @@ def build_rag_prompt(
             "- Cite sources inline right after each claim using bracketed numbers like [1] or [1][3]. "
             "Every citation number MUST match one of the provided excerpt numbers."
         )
+    elif web_search:
+        grounding_rule = (
+            "HYBRID GROUNDING + LIVE WEB RULES:\n"
+            "- First prioritize the numbered source excerpts provided below and cite them inline as [1], [2], etc.\n"
+            "- Do NOT refuse to answer if the uploaded sources are missing details or empty. "
+            "Freely use **Google Search** (live internet) and your general knowledge to fill gaps, explain concepts, "
+            "verify facts, or answer questions that aren't fully covered in the sources.\n"
+            "- Clearly distinguish what came from the user's sources (cite `[1]`, `[2]`) versus live web/general info "
+            "(briefly note *(from web)* or *(general context)* when switching away from the user's resources)."
+        )
     else:
         grounding_rule = (
-            "GROUNDING RULES:\n"
+            "HYBRID GROUNDING RULES:\n"
             "- Prioritize the numbered source excerpts provided below and cite them inline as [1], [2], etc.\n"
-            "- If you add helpful general background beyond the sources, clearly label it as '(General context)'."
+            "- When the sources don't cover part of the question, smoothly answer using your general knowledge "
+            "and briefly note *(general context)* for points not found in the sources."
         )
 
     system_instruction = (
@@ -543,23 +556,47 @@ def build_rag_prompt(
     return system_instruction, user_prompt, citations
 
 
+def _extract_web_sources(chunk: Any, seen_urls: set[str]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    candidates = getattr(chunk, "candidates", None) or []
+    for cand in candidates:
+        gm = getattr(cand, "grounding_metadata", None)
+        if not gm:
+            continue
+        g_chunks = getattr(gm, "grounding_chunks", None) or []
+        for gc in g_chunks:
+            web = getattr(gc, "web", None)
+            if not web:
+                continue
+            url = (getattr(web, "uri", None) or "").strip()
+            title = (getattr(web, "title", None) or url).strip()
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                found.append({"title": title, "url": url})
+    return found
+
+
 def stream_rag_answer(
     question: str,
     chunks: list[dict[str, Any]],
     history: list[dict[str, Any]],
     mode: str = "grounded",
-    strict_grounding: bool = True,
+    strict_grounding: bool = False,
+    web_search: bool = True,
     attached_images: list[tuple[bytes, str]] | None = None,
+    web_sources_out: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], Generator[str, None, None]]:
-    """Build grounded prompt and return (citations, token_generator)."""
+    """Build grounded/hybrid prompt and return (citations, token_generator)."""
     s = load_settings()
-    model = s.get("chat_model") or "gemini-flash-latest"
+    model = s.get("chat_model") or "gemini-3.5-flash-lite"
     temperature = float(s.get("temperature", 0.2))
+    use_web = bool(web_search and not strict_grounding)
     system_instruction, user_prompt, citations = build_rag_prompt(
         question=question,
         chunks=chunks,
         mode=mode,
         strict_grounding=strict_grounding,
+        web_search=use_web,
     )
 
     client = get_client()
@@ -579,36 +616,63 @@ def stream_rag_answer(
     current_parts.append(types.Part.from_text(text=user_prompt))
     contents.append(types.Content(role="user", parts=current_parts))
 
+    global _WEB_SEARCH_COOLDOWN_UNTIL
+    web_tool_allowed = use_web and (time.time() >= _WEB_SEARCH_COOLDOWN_UNTIL)
+    tools = [types.Tool(google_search=types.GoogleSearch())] if web_tool_allowed else None
+
     def _gen() -> Generator[str, None, None]:
+        global _WEB_SEARCH_COOLDOWN_UNTIL
         candidates = _build_chat_candidates(model, limit=5)
+        seen_urls: set[str] = set()
         last_err: Exception | None = None
         for cand in candidates:
             emitted_any = False
-            try:
-                stream = client.models.generate_content_stream(
-                    model=cand,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        temperature=temperature,
-                    ),
-                )
-                for chunk in stream:
-                    txt = getattr(chunk, "text", None)
-                    if txt:
-                        if not emitted_any:
-                            _mark_model_ok(cand)
-                        emitted_any = True
-                        yield txt
-                _mark_model_ok(cand)
-                return
-            except Exception as e:
-                last_err = e
-                err_str = str(e)
-                _mark_model_failed(cand, err_str)
-                if emitted_any or not _is_retryable_model_error(err_str):
-                    raise
-                logger.warning("Stream failed on %s (%s); falling back…", cand, err_str[:160])
+            attempt_tools = tools
+            for tool_try in range(2 if tools else 1):
+                try:
+                    cfg_kwargs: dict[str, Any] = {
+                        "system_instruction": system_instruction,
+                        "temperature": temperature,
+                    }
+                    if attempt_tools:
+                        cfg_kwargs["tools"] = attempt_tools
+                    stream = client.models.generate_content_stream(
+                        model=cand,
+                        contents=contents,
+                        config=types.GenerateContentConfig(**cfg_kwargs),
+                    )
+                    for chunk in stream:
+                        if web_sources_out is not None and attempt_tools:
+                            new_ws = _extract_web_sources(chunk, seen_urls)
+                            if new_ws:
+                                web_sources_out.extend(new_ws)
+                        txt = getattr(chunk, "text", None)
+                        if txt:
+                            if not emitted_any:
+                                _mark_model_ok(cand)
+                            emitted_any = True
+                            yield txt
+                    _mark_model_ok(cand)
+                    return
+                except Exception as e:
+                    last_err = e
+                    err_str = str(e)
+                    low = err_str.lower()
+                    # If model/tier rejects or rate-limits the Google Search tool, cool it down and retry without tools
+                    if not emitted_any and attempt_tools and (
+                        "tool" in low or "search" in low or "not supported" in low or "400" in low
+                        or "429" in low or "quota" in low or "resource_exhausted" in low
+                    ):
+                        logger.warning("Web search tool unavailable on %s (%s); falling back to hybrid answer…", cand, err_str[:120])
+                        if "429" in low or "quota" in low or "resource_exhausted" in low:
+                            _WEB_SEARCH_COOLDOWN_UNTIL = time.time() + 180.0
+                        attempt_tools = None
+                        continue
+                    _mark_model_failed(cand, err_str)
+                    if emitted_any or not _is_retryable_model_error(err_str):
+                        raise
+                    logger.warning("Stream failed on %s (%s); falling back…", cand, err_str[:160])
+                    break
         if last_err:
             raise last_err
 

@@ -9,6 +9,7 @@ import {
   Droplets,
   ExternalLink,
   FolderPlus,
+  Globe,
   GraduationCap,
   ImagePlus,
   KeyRound,
@@ -70,6 +71,8 @@ export default function App() {
   // Chat composer
   const [question, setQuestion] = useState('')
   const [mode, setMode] = useState<ChatMode>('grounded')
+  const [webSearch, setWebSearch] = useState(true)
+  const [strictGrounding, setStrictGrounding] = useState(false)
   const [pendingImages, setPendingImages] = useState<File[]>([])
   const [streaming, setStreaming] = useState(false)
   const [streamText, setStreamText] = useState('')
@@ -86,7 +89,11 @@ export default function App() {
   }
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch(() => {})
+    api.getSettings().then((s) => {
+      setSettings(s)
+      setWebSearch(s.web_search ?? true)
+      setStrictGrounding(s.strict_grounding ?? false)
+    }).catch(() => {})
     api.listNotebooks().then((res) => {
       setNotebooks(res.notebooks)
       if (res.notebooks.length && !res.notebooks.some((n) => n.id === activeNotebookId)) {
@@ -209,6 +216,8 @@ export default function App() {
           notebookId: activeNotebookId,
           question: q,
           mode: useMode,
+          strictGrounding,
+          webSearch: strictGrounding ? false : webSearch,
           images: imgs,
         },
         {
@@ -244,6 +253,10 @@ export default function App() {
   }
 
   function openCitation(c: Citation) {
+    if (c.metadata?.is_web && c.url) {
+      window.open(c.url, '_blank', 'noopener,noreferrer')
+      return
+    }
     setInspectorSourceId(c.source_id)
     setInspectorChunkId(c.chunk_id)
     setInspectorCitation(c)
@@ -492,9 +505,13 @@ export default function App() {
               </button>
             )}
             <h1 className="text-sm font-semibold text-slate-900 truncate">{activeNotebook?.name || 'OmniRAG'}</h1>
-            {settings?.strict_grounding && (
+            {strictGrounding ? (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/12 text-emerald-700 border border-emerald-500/25">
-                <ShieldCheck className="w-3 h-3" /> Strictly Grounded
+                <ShieldCheck className="w-3 h-3" /> Sources Only
+              </span>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-sky-500/12 text-sky-700 border border-sky-500/25">
+                <Globe className="w-3 h-3" /> {webSearch ? 'Hybrid + Web' : 'Hybrid'}
               </span>
             )}
           </div>
@@ -728,9 +745,38 @@ export default function App() {
                   )
                 })}
               </div>
-              <span className="text-[11px] text-slate-500 shrink-0 hidden sm:inline">
-                {selectedReadySources.length} source{selectedReadySources.length === 1 ? '' : 's'} selected
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !webSearch
+                    setWebSearch(next)
+                    if (next) setStrictGrounding(false)
+                  }}
+                  title="Toggle live Google Search access"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                    webSearch && !strictGrounding
+                      ? 'water-drop text-sky-700 font-semibold'
+                      : 'text-slate-500 hover:bg-white/60 hover:text-slate-800'
+                  }`}
+                >
+                  <Globe className="w-3 h-3" />
+                  Web
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStrictGrounding((v) => !v)}
+                  title="Toggle between Hybrid (sources + AI/web) and Sources-Only mode"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                    strictGrounding
+                      ? 'water-drop text-emerald-700 font-semibold'
+                      : 'text-slate-500 hover:bg-white/60 hover:text-slate-800'
+                  }`}
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  {strictGrounding ? 'Sources only' : 'Hybrid'}
+                </button>
+              </div>
             </div>
 
             {pendingImages.length > 0 && (
@@ -828,6 +874,8 @@ export default function App() {
           onClose={() => setShowSettings(false)}
           onSaved={(s) => {
             setSettings(s)
+            setWebSearch(s.web_search ?? true)
+            setStrictGrounding(s.strict_grounding ?? false)
             showToast('Settings saved')
           }}
         />

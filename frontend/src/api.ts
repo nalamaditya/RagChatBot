@@ -109,6 +109,7 @@ export const api = {
       mode: ChatMode
       sourceIds?: string[]
       strictGrounding?: boolean
+      webSearch?: boolean
       images?: File[]
     },
     handlers: {
@@ -126,6 +127,7 @@ export const api = {
     fd.append('mode', params.mode)
     if (params.sourceIds) fd.append('source_ids_json', JSON.stringify(params.sourceIds))
     if (params.strictGrounding !== undefined) fd.append('strict_grounding', String(params.strictGrounding))
+    if (params.webSearch !== undefined) fd.append('web_search', String(params.webSearch))
     for (const img of params.images ?? []) fd.append('images', img)
 
     const res = await fetch(`${BASE}/chat/stream`, { method: 'POST', body: fd, signal })

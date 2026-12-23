@@ -100,6 +100,7 @@ export interface Settings {
   chunk_overlap: number
   top_k: number
   strict_grounding: boolean
+  web_search: boolean
   playlist_max_videos: number
   temperature: number
 }

@@ -51,6 +51,7 @@ class SettingsUpdate(BaseModel):
     chunk_overlap: int | None = None
     top_k: int | None = None
     strict_grounding: bool | None = None
+    web_search: bool | None = None
     playlist_max_videos: int | None = None
     temperature: float | None = None
 
@@ -515,6 +516,7 @@ async def chat_stream(
     mode: str = Form("grounded"),
     source_ids_json: str = Form(""),
     strict_grounding: str = Form(""),
+    web_search: str = Form(""),
     images: list[UploadFile] = File(default=[]),
 ) -> StreamingResponse:
     if not store.get_notebook(notebook_id):
@@ -533,7 +535,8 @@ async def chat_stream(
             source_ids = None
 
     s = load_settings()
-    strict = s.get("strict_grounding", True) if strict_grounding == "" else strict_grounding.lower() in ("true", "1", "yes")
+    strict = s.get("strict_grounding", False) if strict_grounding == "" else strict_grounding.lower() in ("true", "1", "yes")
+    use_web_search = s.get("web_search", True) if web_search == "" else web_search.lower() in ("true", "1", "yes")
     top_k = int(s.get("top_k", 8))
 
     # Read optional direct image attachments for this turn
@@ -600,13 +603,16 @@ async def chat_stream(
                     top_k=top_k,
                 )
 
+            web_sources_collected: list[dict[str, Any]] = []
             citations, token_gen = rag.stream_rag_answer(
                 question=q,
                 chunks=chunks,
                 history=history,
                 mode=mode,
                 strict_grounding=strict,
+                web_search=use_web_search,
                 attached_images=attached_images,
+                web_sources_out=web_sources_collected,
             )
             yield sse("citations", {"citations": citations})
 
@@ -615,13 +621,37 @@ async def chat_stream(
                 full_answer_parts.append(tok)
                 yield sse("token", {"text": tok})
 
+            # Append live web grounding links as clickable citations so they persist across reloads
+            all_citations = list(citations)
+            next_num = len(all_citations) + 1
+            for ws in web_sources_collected:
+                all_citations.append(
+                    {
+                        "number": next_num,
+                        "chunk_id": f"web_{next_num}",
+                        "source_id": "",
+                        "source_title": ws["title"],
+                        "source_type": "webpage",
+                        "group_title": "",
+                        "origin": ws["url"],
+                        "url": ws["url"],
+                        "label": f"Web: {ws['title']}",
+                        "excerpt": ws["url"],
+                        "full_content": "",
+                        "chunk_index": 0,
+                        "metadata": {"is_web": True},
+                        "methods": ["web"],
+                    }
+                )
+                next_num += 1
+
             final_text = "".join(full_answer_parts).strip() or "(Empty response from model.)"
             saved = store.add_message(
                 notebook_id=notebook_id,
                 role="assistant",
                 content=final_text,
                 mode=mode,
-                citations=citations,
+                citations=all_citations,
             )
             yield sse("done", {"message": saved})
         except Exception as e:

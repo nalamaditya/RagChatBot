@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Globe,
   KeyRound,
   Loader2,
   RefreshCw,
@@ -290,6 +291,24 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
             </div>
           </div>
 
+          {/* Web Search toggle */}
+          <label className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-white/60 border border-white/90 cursor-pointer">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-sky-600" /> Live Web Search (Internet)
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Let Gemini search Google in real time when your sources don&apos;t cover everything (Hybrid mode).
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={form.web_search}
+              onChange={(e) => setForm({ ...form, web_search: e.target.checked })}
+              className="mt-1 accent-sky-600 w-4 h-4"
+            />
+          </label>
+
           {/* Grounding toggle */}
           <label className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-white/60 border border-white/90 cursor-pointer">
             <div>
@@ -297,7 +316,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Strict Source Grounding
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Only answer from your uploaded/linked sources. Refuse to guess if info isn&apos;t present.
+                Turn ON to lock answers strictly to your uploaded/linked sources. Leave OFF for hybrid answers (sources + web/AI).
               </div>
             </div>
             <input
