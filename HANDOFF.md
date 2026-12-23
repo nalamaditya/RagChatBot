@@ -16,7 +16,7 @@
 - **Task Modes (Dropdown)**: `Ask`, `Summary`, `Takeaways`, `Quiz`, `Compare`
 - **Multiple Chats per Notebook**: Persistent `chats` table with auto-titling from the first user message, chat switcher dropdown, and `+ New Chat` button.
 - **Rename & Delete Confirmation**: Rename Notebooks, Chats, and Sources (with FTS5 title sync); custom confirmation modal before any delete or clear action.
-- **Minimal Matched Light & Dark Themes**: Warm sage-cream / espresso-charcoal palettes with butter-yellow (`#FFD84D`) accents, persisted in `localStorage`.
+- **Minimal Matched Light & Dark Themes + Circular Reveal**: Warm sage-cream / espresso-charcoal palettes with butter-yellow (`#FFD84D`) accents, persisted in `localStorage`, switching via a smooth **circular View Transitions API ripple** expanding from the Moon/Sun button center.
 - **RAG Evaluation Metrics**: Optional compact box under each assistant answer showing `Retrieval Quality`, `Context`, `Answer Accuracy`, `Faithfulness`, and `Avg` score (toggleable in Settings).
 - **Resilient Gemini Client**: Pinned to `v1beta`, automatic model fallback on `404`/`429`/`503` (including mid-stream `503`), cooldown cache, default fast model `gemini-3.5-flash-lite`.
 - **Deployment Ready**: Multi-stage `Dockerfile`, `.dockerignore`, and `.gitlab-ci.yml`.
@@ -873,3 +873,62 @@ Want me to **clear your local Gemini API key** and/or push a **`HANDOFF.md`** ri
 ### 74. 🧑 User _(2026-12-23 09:48:34 UTC)_
 
 give  hadoff.md but give entire chat
+
+---
+
+### 75. 🤖 Assistant _(2026-12-23 09:49:30 UTC)_
+
+I created [HANDOFF.md](file:///C:/Users/lab/.gemini/antigravity/scratch/omni-rag/HANDOFF.md) containing:
+- Complete **Recallio** project overview, features, setup steps, and GitHub transfer instructions
+- **All 74 messages** of this entire chat transcript (48,026 characters, verified **zero API keys / secrets** inside)
+
+Committed locally as **`76b32b0`** and pushing to **`https://github.com/ludokingad/RagChatBot`** (`main`) now — I'll confirm as soon as the push completes. *(Also remember to clear your Gemini API key and sign out of GitHub on this college PC before leaving!)*
+
+---
+
+### 76. 🤖 Assistant _(2026-12-23 09:49:39 UTC)_
+
+Confirmed — **`76b32b0`** (`HANDOFF.md`) is pushed to **`https://github.com/ludokingad/RagChatBot`** (`main`)!
+
+Everything is safely backed up. When you're on your own computer:
+```bash
+git clone https://github.com/ludokingad/RagChatBot.git
+```
+And drop `HANDOFF.md` into a new Antigravity chat to pick up right where we left off. Safe travels!
+
+---
+
+### 77. 🧑 User _(2026-12-23 10:02:29 UTC)_
+
+the animation for changing from dark to light mode and vice versa shld be smooth , it shld start from the button and smoothly change in circular manner
+
+---
+
+### 78. 🤖 Assistant _(2026-12-23 10:03:10 UTC)_
+
+Done, live on **http://127.0.0.1:8000**, and pushed to GitHub (`004063b`)!
+
+### What I added
+- **[App.tsx](file:///C:/Users/lab/.gemini/antigravity/scratch/omni-rag/frontend/src/App.tsx)** & **[index.css](file:///C:/Users/lab/.gemini/antigravity/scratch/omni-rag/frontend/src/index.css)**:
+  - Uses the native **View Transitions API** (`document.startViewTransition`) + `flushSync` to expand a razor-sharp **circular `clip-path` wave** outward from the exact center of the **Moon/Sun button** to the farthest corner of the screen (`550ms`, `cubic-bezier(0.22, 1, 0.36, 1)`).
+  - Works smoothly both **Light → Dark** and **Dark → Light**, respects `prefers-reduced-motion`, and falls back cleanly on older browsers.
+
+Refresh **http://127.0.0.1:8000** and click the Moon/Sun icon in the top bar to see the circular reveal!
+
+---
+
+### 79. 🧑 User _(2026-12-23 10:04:45 UTC)_
+
+pushhh to github
+
+---
+
+### 80. 🤖 Assistant _(2026-12-23 10:04:45 UTC)_
+
+Already pushed! Commit **`004063b`** (*"Add smooth circular View Transition ripple animation for theme toggle"*) is live on **`https://github.com/ludokingad/RagChatBot`** (`main`). Working tree is clean!
+
+---
+
+### 81. 🧑 User _(2026-12-23 10:13:57 UTC)_
+
+add this also to handoff amd push
