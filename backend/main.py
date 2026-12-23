@@ -601,6 +601,7 @@ async def chat_stream(
                     query_embedding=q_emb,
                     source_ids=source_ids,
                     top_k=top_k,
+                    allow_fallback=strict,
                 )
 
             web_sources_collected: list[dict[str, Any]] = []

@@ -525,6 +525,7 @@ def hybrid_search(
     query_embedding: list[float] | None = None,
     source_ids: list[str] | None = None,
     top_k: int = 8,
+    allow_fallback: bool = True,
 ) -> list[dict[str, Any]]:
     """Combine dense cosine similarity and SQLite FTS5 BM25 via Reciprocal Rank Fusion."""
     with _lock:
@@ -570,7 +571,10 @@ def hybrid_search(
                         sims = mat @ q_vec
                         order = np.argsort(-sims)[: max(top_k * 4, 24)]
                         for rank, idx in enumerate(order, start=1):
-                            vector_ranks[ids[int(idx)]] = (rank, float(sims[int(idx)]))
+                            sim_val = float(sims[int(idx)])
+                            if not allow_fallback and sim_val < 0.55:
+                                continue
+                            vector_ranks[ids[int(idx)]] = (rank, sim_val)
 
             # 2. Keyword FTS5 Search (BM25)
             fts_ranks: dict[str, tuple[int, float]] = {}
@@ -611,8 +615,8 @@ def hybrid_search(
                     scored.append((cid, score, v_sim, f_score))
                 scored.sort(key=lambda x: x[1], reverse=True)
                 top_candidates = scored[:top_k]
-            else:
-                # Fallback: broad summary query or no keyword match -> evenly sample first chunks across selected sources
+            elif allow_fallback:
+                # Fallback: broad summary query or strict mode -> evenly sample first chunks across selected sources
                 sample_rows = conn.execute(
                     f"""
                     SELECT id FROM chunks
@@ -623,6 +627,8 @@ def hybrid_search(
                     [notebook_id, *allowed_ids, top_k],
                 ).fetchall()
                 top_candidates = [(r["id"], 0.01, None, None) for r in sample_rows]
+            else:
+                return []
 
             if not top_candidates:
                 return []

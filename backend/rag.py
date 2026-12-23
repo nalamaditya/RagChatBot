@@ -548,11 +548,24 @@ def build_rag_prompt(
         f"TASK MODE: {mode_instruction}"
     )
 
-    user_prompt = (
-        f"RETRIEVED SOURCES:\n\n{context_text}\n\n"
-        f"---\nUSER QUESTION: {question}\n\n"
-        "Provide a clear, well-structured answer with inline citations [1], [2], etc."
-    )
+    if context_blocks:
+        user_prompt = (
+            f"RETRIEVED SOURCES:\n\n{context_text}\n\n"
+            f"---\nUSER QUESTION: {question}\n\n"
+            "Provide a clear, well-structured answer with inline citations [1], [2], etc. for facts from the retrieved sources."
+        )
+    elif strict_grounding:
+        user_prompt = (
+            f"RETRIEVED SOURCES:\n\n(No matching excerpts found in your selected sources.)\n\n"
+            f"---\nUSER QUESTION: {question}\n\n"
+            "Follow the strict grounding rules."
+        )
+    else:
+        user_prompt = (
+            f"USER QUESTION: {question}\n\n"
+            "(No matching excerpts were found in the user's selected files for this question. "
+            "Answer directly using live Google Search or general knowledge, and briefly note *(from web)* or *(general context)*.)"
+        )
     return system_instruction, user_prompt, citations
 
 
