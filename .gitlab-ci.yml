@@ -1,0 +1,64 @@
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  DOCKER_TLS_CERTDIR: "/certs"
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  IMAGE_LATEST: $CI_REGISTRY_IMAGE:latest
+
+# 1. Verify React/TypeScript frontend builds cleanly
+frontend_build:
+  stage: test
+  image: node:22-alpine
+  cache:
+    key:
+      files:
+        - frontend/package-lock.json
+    paths:
+      - frontend/.npm/
+  script:
+    - cd frontend
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - npm run build
+  artifacts:
+    paths:
+      - frontend/dist/
+    expire_in: 1 hour
+
+# 2. Verify Python backend imports & syntax cleanly
+backend_check:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - pip install --no-cache-dir -r backend/requirements.txt
+    - python -m compileall -q backend
+    - python -c "from backend import main, store, loaders, chunker, rag; print('Backend import check passed')"
+
+# 3. Build & push production Docker image to GitLab Container Registry
+docker_build_push:
+  stage: build
+  image: docker:27-cli
+  services:
+    - docker:27-dind
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+  script:
+    - docker build -t "$IMAGE_TAG" -t "$IMAGE_LATEST" .
+    - docker push "$IMAGE_TAG"
+    - docker push "$IMAGE_LATEST"
+
+# 4. Trigger deployment webhook (set DEPLOY_HOOK_URL in GitLab CI/CD Variables for Render/Railway/etc.)
+deploy_production:
+  stage: deploy
+  image: curlimages/curl:8.11.0
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_HOOK_URL'
+  script:
+    - curl -fsSL -X POST "$DEPLOY_HOOK_URL"
+    - echo "Triggered deployment webhook successfully."
+  environment:
+    name: production

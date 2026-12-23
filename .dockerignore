@@ -1,0 +1,32 @@
+# Git & CI
+.git
+.gitignore
+.gitlab-ci.yml
+
+# Local data & secrets
+.env
+.env.*
+data/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+settings.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Node
+frontend/node_modules/
+frontend/dist/
+node_modules/
+
+# Docs / OS
+*.log
+.DS_Store
+Thumbs.db
+README.md
+start.bat
