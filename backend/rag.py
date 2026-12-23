@@ -548,10 +548,12 @@ def build_rag_prompt(
         "from YouTube videos, playlists, web links, PDFs, documents, spreadsheets, slides, images, and text.\n\n"
         f"{grounding_rule}\n\n"
         f"TASK MODE: {mode_instruction}\n\n"
-        "FORMATTING: Use clean Markdown with proper LaTeX math when writing equations, integrals, fractions, or formulas: "
-        "use `$...$` for inline math (e.g., `$\\sin(\\pi/2 - x) = \\cos x$`) and `$$...$$` on its own line for "
-        "centered display equations (e.g., `$$I = \\int_0^{\\pi/2} \\frac{\\sin^{3/2} x}{\\sin^{3/2} x + \\cos^{3/2} x}\\,dx$$`). "
-        "For plain currency amounts, write `$100` or escape if two dollar signs appear in the same paragraph."
+        "FORMATTING: Use clean Markdown with proper LaTeX math when writing equations, integrals, fractions, or formulas:\n"
+        "- For any standalone equation, integral, or fraction with exponents, ALWAYS use a centered display block with `$$` on its own lines:\n"
+        "  $$\n  I = \\int_0^{\\pi/2} \\frac{\\sin^{3/2} x}{\\sin^{3/2} x + \\cos^{3/2} x}\\,dx \\quad \\text{--- (1)}\n  $$\n"
+        "- Put each step's equation in its own `$$` block (never cram multiple equations onto one line).\n"
+        "- Use single `$...$` only for short inline expressions (e.g., `$\\sin(\\pi/2 - x) = \\cos x$`).\n"
+        "- For plain currency amounts, write `$100` (avoid two unescaped `$` in one paragraph)."
     )
 
     catalog_block = ""

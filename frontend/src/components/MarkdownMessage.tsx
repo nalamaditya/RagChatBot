@@ -45,6 +45,23 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   )
 }
 
+/** Ensure standalone math lines ($$...$$ or single-line $...$ with \frac/\int) render as centered display math. */
+function normalizeMathBlocks(md: string): string {
+  const parts = md.split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+  return parts
+    .map((part, i) => {
+      if (i % 2 === 1) return part
+      // 1. Ensure $$...$$ on one line becomes multi-line block for remark-math
+      let out = part.replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`)
+      // 2. Upgrade standalone $...$ lines containing \frac or \int to display math $$...$$
+      out = out.replace(/^[ \t]*\$([^$\n]*(?:\\frac|\\int|\\sum|\\prod|\\lim)[^$\n]*)\$[ \t]*$/gm, (_m, inner) => {
+        return `\n$$\n${inner.trim()}\n$$\n`
+      })
+      return out
+    })
+    .join('')
+}
+
 /** Transform [1] or [2] inside markdown text into custom citation links so ReactMarkdown renders interactive pills. */
 function injectCitationLinks(md: string, citations: Citation[]): string {
   if (!citations.length) return md
@@ -65,7 +82,7 @@ function injectCitationLinks(md: string, citations: Citation[]): string {
 
 export function MarkdownMessage({ content, citations, onCitationClick }: Props) {
   const citationMap = new Map(citations.map((c) => [c.number, c]))
-  const processed = injectCitationLinks(content, citations)
+  const processed = injectCitationLinks(normalizeMathBlocks(content), citations)
 
   return (
     <div className="rag-prose">
