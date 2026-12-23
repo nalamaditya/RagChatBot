@@ -126,7 +126,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-md p-4">
-      <div className="w-full max-w-lg liquid-glass-strong rounded-3xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-lg liquid-glass-strong rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/75">
           <div>
             <h2 className="text-base font-semibold text-slate-900">Settings & Gemini API</h2>
@@ -305,7 +305,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="checkbox"
               checked={form.web_search}
               onChange={(e) => setForm({ ...form, web_search: e.target.checked })}
-              className="mt-1 accent-sky-600 w-4 h-4"
+              className="mt-1 accent-[#18181B] w-4 h-4"
             />
           </label>
 
@@ -323,7 +323,7 @@ export function SettingsModal({ notebookId, onClose, onSaved }: Props) {
               type="checkbox"
               checked={form.strict_grounding}
               onChange={(e) => setForm({ ...form, strict_grounding: e.target.checked })}
-              className="mt-1 accent-sky-600 w-4 h-4"
+              className="mt-1 accent-[#18181B] w-4 h-4"
             />
           </label>
 

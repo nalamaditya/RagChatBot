@@ -20,7 +20,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   const lang = (className || '').replace('language-', '')
   return (
     <div className="relative group my-3">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-sky-50/90 border border-slate-300/70 border-b-0 rounded-t-xl text-[11px] text-slate-600">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[#EFEFE8] border border-[#E7E9E1] border-b-0 rounded-t-xl text-[11px] text-zinc-600">
         <span className="font-medium">{lang || 'code'}</span>
         <button
           type="button"
@@ -80,7 +80,7 @@ export function MarkdownMessage({ content, citations, onCitationClick }: Props) 
                     type="button"
                     onClick={() => onCitationClick(c)}
                     title={`${c.label}\n${c.excerpt.slice(0, 180)}`}
-                    className="inline-flex items-center justify-center min-w-[1.25rem] h-[1.25rem] px-1 mx-0.5 -translate-y-[1px] text-[10.5px] font-semibold rounded-full bg-sky-500/15 text-sky-700 border border-sky-400/40 shadow-xs hover:bg-sky-500 hover:text-white hover:border-sky-500 transition cursor-pointer align-middle"
+                    className="inline-flex items-center justify-center min-w-[1.25rem] h-[1.25rem] px-1 mx-0.5 -translate-y-[1px] text-[10.5px] font-semibold rounded-md bg-[#FFF3B8] text-[#18181B] border border-[#F2D55E] hover:bg-[#FFD84D] transition cursor-pointer align-middle"
                   >
                     {num}
                   </button>

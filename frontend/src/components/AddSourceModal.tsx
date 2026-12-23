@@ -118,7 +118,7 @@ export function AddSourceModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-md p-4">
-      <div className="w-full max-w-xl liquid-glass-strong rounded-3xl overflow-hidden">
+      <div className="w-full max-w-xl liquid-glass-strong rounded-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/70">
           <div>
@@ -151,10 +151,10 @@ export function AddSourceModal({
                   setTab(t.id as Tab)
                   setError('')
                 }}
-                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-2xl text-xs font-medium transition cursor-pointer ${
+                className={`flex-1 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-medium transition cursor-pointer ${
                   active
-                    ? 'water-drop text-sky-700 font-semibold border-sky-200'
-                    : 'bg-white/40 text-slate-600 border border-white/60 hover:bg-white/70 hover:text-slate-900'
+                    ? 'bg-[#FFF3B8] text-[#18181B] font-semibold border border-[#F2D55E]'
+                    : 'bg-[#F4F5F0] text-zinc-600 border border-[#E9EBE3] hover:bg-[#ECEEE7] hover:text-[#18181B]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />

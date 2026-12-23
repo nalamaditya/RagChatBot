@@ -46,7 +46,7 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
   const isUrl = source?.origin?.startsWith('http://') || source?.origin?.startsWith('https://')
 
   return (
-    <div className="fixed inset-y-3 right-3 z-40 w-[calc(100%-1.5rem)] max-w-md liquid-glass-strong rounded-3xl flex flex-col overflow-hidden">
+    <div className="fixed inset-y-3 right-3 z-40 w-[calc(100%-1.5rem)] max-w-md liquid-glass-strong rounded-2xl flex flex-col overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-white/75 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -185,8 +185,8 @@ export function SourceInspector({ sourceId, highlightChunkId, activeCitation, on
                     key={ch.id}
                     className={`p-3 rounded-2xl border text-xs leading-relaxed transition ${
                       isHighlighted
-                        ? 'bg-sky-50/95 border-sky-400 ring-2 ring-sky-400/25 shadow-md'
-                        : 'bg-white/65 border-white/90'
+                        ? 'bg-[#FFFBE6] border-[#F2D55E] ring-2 ring-[#FFD84D]/35'
+                        : 'bg-[#F7F8F3] border-[#E9EBE3]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5 text-[10.5px]">
