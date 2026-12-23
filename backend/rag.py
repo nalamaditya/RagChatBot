@@ -635,13 +635,23 @@ def stream_rag_answer(
 
     def _gen() -> Generator[str, None, None]:
         global _WEB_SEARCH_COOLDOWN_UNTIL
-        candidates = _build_chat_candidates(model, limit=5)
+        # Build candidate list with a quick same-model retry for transient 503 spikes
+        base_cands = _build_chat_candidates(model, limit=6)
+        candidates: list[str] = []
+        if base_cands:
+            candidates.append(base_cands[0])
+            candidates.append(base_cands[0])
+            candidates.extend(base_cands[1:])
+
         seen_urls: set[str] = set()
         last_err: Exception | None = None
-        for cand in candidates:
+        for idx, cand in enumerate(candidates):
             emitted_any = False
-            attempt_tools = tools
-            for tool_try in range(2 if tools else 1):
+            attempt_tools = tools if (time.time() >= _WEB_SEARCH_COOLDOWN_UNTIL) else None
+            is_retry_same = idx > 0 and cand == candidates[idx - 1]
+            if is_retry_same:
+                time.sleep(0.5)
+            for _tool_try in range(2 if attempt_tools else 1):
                 try:
                     cfg_kwargs: dict[str, Any] = {
                         "system_instruction": system_instruction,
@@ -661,9 +671,10 @@ def stream_rag_answer(
                                 web_sources_out.extend(new_ws)
                         txt = getattr(chunk, "text", None)
                         if txt:
-                            if not emitted_any:
-                                _mark_model_ok(cand)
-                            emitted_any = True
+                            if txt.strip():
+                                if not emitted_any:
+                                    _mark_model_ok(cand)
+                                emitted_any = True
                             yield txt
                     _mark_model_ok(cand)
                     return
@@ -678,13 +689,19 @@ def stream_rag_answer(
                     ):
                         logger.warning("Web search tool unavailable on %s (%s); falling back to hybrid answer…", cand, err_str[:120])
                         if "429" in low or "quota" in low or "resource_exhausted" in low:
-                            _WEB_SEARCH_COOLDOWN_UNTIL = time.time() + 180.0
+                            _WEB_SEARCH_COOLDOWN_UNTIL = time.time() + 1800.0
                         attempt_tools = None
                         continue
-                    _mark_model_failed(cand, err_str)
-                    if emitted_any or not _is_retryable_model_error(err_str):
+                    # For transient 503 mid-stream retry, don't immediately abort before trying fallbacks
+                    if is_retry_same or "503" not in low:
+                        _mark_model_failed(cand, err_str)
+                    if not _is_retryable_model_error(err_str):
+                        raise
+                    if emitted_any and "503" not in low:
                         raise
                     logger.warning("Stream failed on %s (%s); falling back…", cand, err_str[:160])
+                    if emitted_any:
+                        yield "\n\n*(Connection spiked momentarily — retrying seamlessly…)*\n\n"
                     break
         if last_err:
             raise last_err
