@@ -478,6 +478,7 @@ def build_rag_prompt(
     mode: str = "grounded",
     strict_grounding: bool = False,
     web_search: bool = True,
+    source_catalog: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, list[dict[str, Any]]]:
     """Return (system_instruction, user_prompt, citations_list)."""
     citations: list[dict[str, Any]] = []
@@ -548,23 +549,47 @@ def build_rag_prompt(
         f"TASK MODE: {mode_instruction}"
     )
 
+    catalog_block = ""
+    if source_catalog:
+        lines = []
+        for idx, s in enumerate(source_catalog[:250], start=1):
+            extra = []
+            if s.get("source_type"):
+                extra.append(s["source_type"])
+            if s.get("group_title"):
+                extra.append(f"playlist: {s['group_title']}")
+            meta_str = f" ({', '.join(extra)})" if extra else ""
+            lines.append(f"- {idx}. {s.get('title', 'Untitled')}{meta_str}")
+        more = f"\n- ... and {len(source_catalog) - 250} more sources" if len(source_catalog) > 250 else ""
+        catalog_block = (
+            f"COMPLETE LIST OF ACTIVE SOURCES ({len(source_catalog)} total — use this when asked to list all topics, videos, files, or overview):\n"
+            + "\n".join(lines)
+            + more
+            + "\n\n---\n"
+        )
+
     if context_blocks:
         user_prompt = (
-            f"RETRIEVED SOURCES:\n\n{context_text}\n\n"
+            f"{catalog_block}"
+            f"RETRIEVED EXCERPTS:\n\n{context_text}\n\n"
             f"---\nUSER QUESTION: {question}\n\n"
-            "Provide a clear, well-structured answer with inline citations [1], [2], etc. for facts from the retrieved sources."
+            "Provide a clear, complete, well-structured answer. Use the COMPLETE LIST OF ACTIVE SOURCES for questions about all topics/videos/files, "
+            "and cite retrieved excerpts inline as [1], [2], etc."
         )
     elif strict_grounding:
         user_prompt = (
-            f"RETRIEVED SOURCES:\n\n(No matching excerpts found in your selected sources.)\n\n"
+            f"{catalog_block}"
+            f"RETRIEVED EXCERPTS:\n\n(No matching excerpts found in your selected sources.)\n\n"
             f"---\nUSER QUESTION: {question}\n\n"
-            "Follow the strict grounding rules."
+            "Follow the strict grounding rules (you may use the source list above if the user is asking what sources/topics exist)."
         )
     else:
         user_prompt = (
+            f"{catalog_block}"
             f"USER QUESTION: {question}\n\n"
             "(No matching excerpts were found in the user's selected files for this question. "
-            "Answer directly using live Google Search or general knowledge, and briefly note *(from web)* or *(general context)*.)"
+            "If the user is asking to list their sources/topics, use the list above. "
+            "Otherwise, answer directly using live Google Search or general knowledge, and briefly note *(from web)* or *(general context)*.)"
         )
     return system_instruction, user_prompt, citations
 
@@ -598,6 +623,7 @@ def stream_rag_answer(
     web_search: bool = True,
     attached_images: list[tuple[bytes, str]] | None = None,
     web_sources_out: list[dict[str, Any]] | None = None,
+    source_catalog: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], Generator[str, None, None]]:
     """Build grounded/hybrid prompt and return (citations, token_generator)."""
     s = load_settings()
@@ -610,6 +636,7 @@ def stream_rag_answer(
         mode=mode,
         strict_grounding=strict_grounding,
         web_search=use_web,
+        source_catalog=source_catalog,
     )
 
     client = get_client()
