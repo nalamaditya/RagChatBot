@@ -84,7 +84,9 @@ export default function App() {
     onSave: (newName: string) => void
   } | null>(null)
   const chatMenuRef = useRef<HTMLDivElement>(null)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  )
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('recallio-theme') === 'dark' ? 'dark' : 'light'
@@ -574,14 +576,25 @@ export default function App() {
   ]
 
   return (
-    <div className="h-screen w-screen flex liquid-canvas t-primary overflow-hidden p-3 gap-3">
-      {/* Sidebar */}
+    <div className="h-[100dvh] w-screen flex liquid-canvas t-primary overflow-hidden p-0 md:p-3 gap-0 md:gap-3 relative">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-[2px] z-30 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar (slide-over drawer on mobile, side panel on desktop) */}
       <aside
         className={`${
-          sidebarOpen ? 'w-80' : 'w-0 opacity-0 pointer-events-none'
-        } shrink-0 transition-all duration-200 overflow-hidden liquid-glass rounded-2xl flex flex-col relative z-10`}
+          sidebarOpen
+            ? 'translate-x-0 w-[85vw] max-w-80 md:w-80 opacity-100'
+            : '-translate-x-full md:translate-x-0 w-0 opacity-0 pointer-events-none'
+        } fixed inset-y-0 left-0 z-40 md:relative md:inset-auto md:z-10 shrink-0 transition-all duration-200 overflow-hidden liquid-glass rounded-none md:rounded-2xl flex flex-col`}
       >
-        <div className="w-80 flex flex-col h-full">
+        <div className="w-[85vw] max-w-80 md:w-80 flex flex-col h-full">
           {/* Brand + Notebook Switcher */}
           <div className="p-4 border-b b-subtle">
             <div className="flex items-center justify-between mb-3.5">
@@ -800,14 +813,16 @@ export default function App() {
       </aside>
 
       {/* Main Chat Panel */}
-      <main className="flex-1 flex flex-col min-w-0 h-full liquid-glass rounded-2xl overflow-hidden relative z-10">
+      <main className="flex-1 flex flex-col min-w-0 h-full liquid-glass rounded-none md:rounded-2xl overflow-hidden relative z-10">
         {/* Top Bar */}
-        <header className="h-14 shrink-0 px-5 border-b b-subtle bg-panel flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="h-14 shrink-0 px-3 md:px-5 border-b b-subtle bg-panel flex items-center justify-between gap-2 md:gap-3">
+          <div className="flex items-center gap-2 md:gap-2.5 min-w-0">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer"
+                title="Open sidebar"
+                aria-label="Open sidebar"
+                className="p-1.5 rounded-lg t-muted hover:bg-[var(--bg-soft)] transition cursor-pointer shrink-0"
               >
                 <PanelLeftOpen className="w-4 h-4" />
               </button>
@@ -818,7 +833,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowChatMenu((v) => !v)}
-                className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold max-w-[230px] cursor-pointer"
+                className="water-drop inline-flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl text-xs font-semibold max-w-[165px] sm:max-w-[230px] cursor-pointer"
               >
                 <MessageSquare className="w-3.5 h-3.5 t-primary shrink-0" />
                 <span className="truncate">{activeChat?.title || 'New Chat'}</span>
