@@ -20,8 +20,8 @@ load_dotenv(BASE_DIR / ".env")
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "gemini_api_key": "",
-    "chat_model": "gemini-flash-latest",
-    "vision_model": "gemini-flash-latest",
+    "chat_model": "gemini-3.5-flash-lite",
+    "vision_model": "gemini-3.5-flash-lite",
     "embedding_model": "gemini-embedding-001",
     "chunk_size": 1000,
     "chunk_overlap": 180,

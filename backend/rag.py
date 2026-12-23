@@ -11,6 +11,36 @@ from .config import get_gemini_api_key, load_settings
 
 logger = logging.getLogger("omnirag.rag")
 
+# In-memory health cache so we don't waste seconds re-hitting 429/503/404 models on every turn
+_MODEL_COOLDOWN: dict[str, float] = {}
+_LAST_WORKING_MODEL: str | None = None
+
+
+def _mark_model_failed(model: str, err_text: str) -> None:
+    low = err_text.lower()
+    if "404" in low or "not found" in low or "deprecated" in low:
+        ttl = 3600.0
+    elif "429" in low or "quota" in low or "resource_exhausted" in low:
+        ttl = 180.0
+    else:
+        ttl = 90.0
+    _MODEL_COOLDOWN[model] = time.time() + ttl
+
+
+def _mark_model_ok(model: str) -> None:
+    global _LAST_WORKING_MODEL
+    _LAST_WORKING_MODEL = model
+    _MODEL_COOLDOWN.pop(model, None)
+
+
+def _is_in_cooldown(model: str) -> bool:
+    until = _MODEL_COOLDOWN.get(model, 0.0)
+    if until and time.time() < until:
+        return True
+    if until:
+        _MODEL_COOLDOWN.pop(model, None)
+    return False
+
 
 def _make_client(api_key: str) -> genai.Client:
     """Create a Gemini client pinned to v1beta so aliases, embeddings, and multimodal models all work."""
@@ -75,30 +105,37 @@ def _is_retryable_model_error(err_text: str) -> bool:
 
 def _build_chat_candidates(primary: str, discovered: list[str] | None = None, limit: int = 6) -> list[str]:
     ordered_defaults = [
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
         "gemini-flash-latest",
         "gemini-3.8-flash",
         "gemini-3.6-flash",
         "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-flash-lite-latest",
-        "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
     ]
-    cands: list[str] = []
-    if primary:
-        cands.append(primary)
+    raw_cands: list[str] = []
+    # 1. Try the last model that actually succeeded first (huge speedup!)
+    if _LAST_WORKING_MODEL and not _is_in_cooldown(_LAST_WORKING_MODEL):
+        raw_cands.append(_LAST_WORKING_MODEL)
+    # 2. Try user's configured primary model
+    if primary and primary not in raw_cands:
+        raw_cands.append(primary)
     pool = discovered or ordered_defaults
-    # Prefer flash-lite / flash stable models after primary
     for p in ordered_defaults:
-        if p in pool and p not in cands:
-            cands.append(p)
+        if p in pool and p not in raw_cands:
+            raw_cands.append(p)
     for m in sorted(pool, reverse=True):
-        if "flash" in m and "exp" not in m and m not in cands:
-            cands.append(m)
+        if "flash" in m and "exp" not in m and m not in raw_cands:
+            raw_cands.append(m)
     for m in pool:
-        if m not in cands:
-            cands.append(m)
-    return cands[:limit]
+        if m not in raw_cands:
+            raw_cands.append(m)
+
+    # Put non-cooldown models first; keep cooldown models as last resort
+    healthy = [m for m in raw_cands if not _is_in_cooldown(m)]
+    cooling = [m for m in raw_cands if _is_in_cooldown(m)]
+    return (healthy + cooling)[:limit]
 
 
 def _pick_best_chat_model(chat_models: list[str]) -> str | None:
@@ -285,11 +322,14 @@ def _generate_with_fallback(
     for cand in _build_chat_candidates(primary_model, limit=5):
         try:
             resp = client.models.generate_content(model=cand, contents=contents, config=config)
+            _mark_model_ok(cand)
             return (resp.text or "").strip()
         except Exception as e:
             last_err = e
-            logger.warning("generate_content failed on %s (%s); trying fallback…", cand, str(e)[:160])
-            if not _is_retryable_model_error(str(e)):
+            err_str = str(e)
+            _mark_model_failed(cand, err_str)
+            logger.warning("generate_content failed on %s (%s); trying fallback…", cand, err_str[:160])
+            if not _is_retryable_model_error(err_str):
                 raise
     if last_err:
         raise last_err
@@ -355,34 +395,38 @@ def extract_youtube_with_gemini(url: str) -> str:
 
 
 def rewrite_search_query(question: str, history: list[dict[str, Any]]) -> str:
-    """Rewrite a follow-up question into a standalone search query using recent conversation history."""
+    """Fast query rewriting only for short ambiguous follow-ups, using a healthy flash-lite model."""
     if not history:
         return question
     key = get_gemini_api_key()
     if not key:
         return question
-    # Skip rewriting for long, already-standalone questions
-    if len(question.split()) >= 14 and not any(
-        p in question.lower().split() for p in ("it", "this", "that", "they", "them", "these", "those", "he", "she")
-    ):
+    # Only spend an extra LLM call when the question actually has an ambiguous pronoun
+    words = set(question.lower().split())
+    pronouns = {"it", "its", "this", "that", "they", "them", "their", "these", "those", "he", "she", "more"}
+    if len(question.split()) >= 7 or not (words & pronouns):
+        return question
+    fast_model = _LAST_WORKING_MODEL or "gemini-3.5-flash-lite"
+    if _is_in_cooldown(fast_model):
         return question
     try:
-        recent = history[-4:]
-        hist_text = "\n".join(f"{m['role'].upper()}: {m['content'][:400]}" for m in recent)
-        s = load_settings()
+        recent = history[-2:]
+        hist_text = "\n".join(f"{m['role'].upper()}: {m['content'][:250]}" for m in recent)
         client = get_client(key)
         resp = client.models.generate_content(
-            model=s.get("chat_model") or "gemini-flash-latest",
+            model=fast_model,
             contents=(
-                "Rewrite the user's latest question as a concise, standalone search query for retrieving "
-                "relevant chunks from a knowledge base. Return ONLY the rewritten query, nothing else.\n\n"
+                "Rewrite the latest question as a concise standalone search query. "
+                "Return ONLY the query.\n\n"
                 f"Conversation:\n{hist_text}\n\nLatest question: {question}"
             ),
-            config=types.GenerateContentConfig(max_output_tokens=64, temperature=0.0),
+            config=types.GenerateContentConfig(max_output_tokens=48, temperature=0.0),
         )
+        _mark_model_ok(fast_model)
         rewritten = (resp.text or "").strip().strip('"')
         return rewritten if rewritten else question
-    except Exception:
+    except Exception as e:
+        _mark_model_failed(fast_model, str(e))
         return question
 
 
@@ -552,14 +596,19 @@ def stream_rag_answer(
                 for chunk in stream:
                     txt = getattr(chunk, "text", None)
                     if txt:
+                        if not emitted_any:
+                            _mark_model_ok(cand)
                         emitted_any = True
                         yield txt
+                _mark_model_ok(cand)
                 return
             except Exception as e:
                 last_err = e
-                if emitted_any or not _is_retryable_model_error(str(e)):
+                err_str = str(e)
+                _mark_model_failed(cand, err_str)
+                if emitted_any or not _is_retryable_model_error(err_str):
                     raise
-                logger.warning("Stream failed on %s (%s); falling back…", cand, str(e)[:160])
+                logger.warning("Stream failed on %s (%s); falling back…", cand, err_str[:160])
         if last_err:
             raise last_err
 

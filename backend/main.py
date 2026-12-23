@@ -585,7 +585,13 @@ async def chat_stream(
                 chunks = store.get_overview_chunks(notebook_id=notebook_id, source_ids=source_ids, max_chunks=max(top_k * 2, 14))
             else:
                 search_q = rag.rewrite_search_query(q, history)
-                q_emb = rag.embed_query(search_q)
+                # Only call Gemini embeddings API if at least one selected source has vector embeddings
+                selected_sources = [
+                    x for x in store.list_sources(notebook_id)
+                    if x["status"] == "ready" and (x["id"] in source_ids if source_ids is not None else x["selected"])
+                ]
+                has_any_emb = any(x["has_embeddings"] for x in selected_sources)
+                q_emb = rag.embed_query(search_q) if has_any_emb else None
                 chunks = store.hybrid_search(
                     notebook_id=notebook_id,
                     query=search_q,
