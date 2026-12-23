@@ -92,9 +92,21 @@ def init_db() -> None:
                     tokenize = 'porter unicode61'
                 );
 
+                CREATE TABLE IF NOT EXISTS chats (
+                    id TEXT PRIMARY KEY,
+                    notebook_id TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT 'New Chat',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chats_notebook ON chats(notebook_id);
+
                 CREATE TABLE IF NOT EXISTS messages (
                     id TEXT PRIMARY KEY,
                     notebook_id TEXT NOT NULL,
+                    chat_id TEXT DEFAULT '',
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     mode TEXT DEFAULT 'grounded',
@@ -107,6 +119,12 @@ def init_db() -> None:
                 CREATE INDEX IF NOT EXISTS idx_messages_notebook ON messages(notebook_id);
                 """
             )
+            # Safe migration: add chat_id column to pre-existing messages table if missing
+            cols = [r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
+            if "chat_id" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN chat_id TEXT DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id)")
+
             # Ensure a default notebook exists
             row = conn.execute("SELECT id FROM notebooks LIMIT 1").fetchone()
             if not row:
@@ -120,6 +138,36 @@ def init_db() -> None:
                         now,
                         now,
                     ),
+                )
+
+            # Ensure every notebook has at least one chat, and migrate orphan messages into it
+            nb_rows = conn.execute("SELECT id FROM notebooks").fetchall()
+            for nbr in nb_rows:
+                nid = nbr["id"]
+                chat_row = conn.execute(
+                    "SELECT id FROM chats WHERE notebook_id = ? ORDER BY updated_at DESC LIMIT 1",
+                    (nid,),
+                ).fetchone()
+                if not chat_row:
+                    cid = f"chat_{uuid.uuid4().hex[:10]}"
+                    now = _now_iso()
+                    first_user = conn.execute(
+                        "SELECT content FROM messages WHERE notebook_id = ? AND role = 'user' ORDER BY created_at ASC LIMIT 1",
+                        (nid,),
+                    ).fetchone()
+                    title = "New Chat"
+                    if first_user and first_user["content"]:
+                        txt = first_user["content"].strip().splitlines()[0]
+                        title = txt[:44] + ("…" if len(txt) > 44 else "")
+                    conn.execute(
+                        "INSERT INTO chats (id, notebook_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                        (cid, nid, title, now, now),
+                    )
+                else:
+                    cid = chat_row["id"]
+                conn.execute(
+                    "UPDATE messages SET chat_id = ? WHERE notebook_id = ? AND (chat_id IS NULL OR chat_id = '')",
+                    (cid, nid),
                 )
             conn.commit()
         finally:
@@ -743,23 +791,163 @@ def get_overview_chunks(
             conn.close()
 
 
-# ---------------- Messages ----------------
+# ---------------- Chats & Messages ----------------
 
-def list_messages(notebook_id: str) -> list[dict[str, Any]]:
+def ensure_notebook_chat(notebook_id: str) -> dict[str, Any]:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM chats WHERE notebook_id = ? ORDER BY updated_at DESC LIMIT 1",
+                (notebook_id,),
+            ).fetchone()
+            if row:
+                d = dict(row)
+                d["message_count"] = conn.execute(
+                    "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (d["id"],)
+                ).fetchone()[0]
+                return d
+            cid = f"chat_{uuid.uuid4().hex[:10]}"
+            now = _now_iso()
+            conn.execute(
+                "INSERT INTO chats (id, notebook_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (cid, notebook_id, "New Chat", now, now),
+            )
+            conn.commit()
+            return {
+                "id": cid,
+                "notebook_id": notebook_id,
+                "title": "New Chat",
+                "created_at": now,
+                "updated_at": now,
+                "message_count": 0,
+            }
+        finally:
+            conn.close()
+
+
+def list_chats(notebook_id: str) -> list[dict[str, Any]]:
     with _lock:
         conn = _connect()
         try:
             rows = conn.execute(
-                "SELECT * FROM messages WHERE notebook_id = ? ORDER BY created_at ASC",
+                """
+                SELECT c.*,
+                    (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count
+                FROM chats c
+                WHERE c.notebook_id = ?
+                ORDER BY c.updated_at DESC
+                """,
                 (notebook_id,),
             ).fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                d["citations"] = json.loads(d.pop("citations_json", "[]") or "[]")
-                d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
-                out.append(d)
-            return out
+            if not rows:
+                cid = f"chat_{uuid.uuid4().hex[:10]}"
+                now = _now_iso()
+                conn.execute(
+                    "INSERT INTO chats (id, notebook_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (cid, notebook_id, "New Chat", now, now),
+                )
+                conn.commit()
+                return [
+                    {
+                        "id": cid,
+                        "notebook_id": notebook_id,
+                        "title": "New Chat",
+                        "created_at": now,
+                        "updated_at": now,
+                        "message_count": 0,
+                    }
+                ]
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def create_chat(notebook_id: str, title: str = "New Chat") -> dict[str, Any]:
+    cid = f"chat_{uuid.uuid4().hex[:10]}"
+    now = _now_iso()
+    clean_title = title.strip() or "New Chat"
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO chats (id, notebook_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (cid, notebook_id, clean_title, now, now),
+            )
+            conn.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (now, notebook_id))
+            conn.commit()
+            return {
+                "id": cid,
+                "notebook_id": notebook_id,
+                "title": clean_title,
+                "created_at": now,
+                "updated_at": now,
+                "message_count": 0,
+            }
+        finally:
+            conn.close()
+
+
+def get_chat(chat_id: str) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def rename_chat(chat_id: str, title: str) -> dict[str, Any] | None:
+    clean = title.strip()
+    if not clean:
+        return get_chat(chat_id)
+    now = _now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("UPDATE chats SET title = ?, updated_at = ? WHERE id = ?", (clean, now, chat_id))
+            conn.commit()
+            row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def delete_chat(chat_id: str) -> bool:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM messages WHERE chat_id = ?", (chat_id,))
+            cur = conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def _format_message_row(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["citations"] = json.loads(d.pop("citations_json", "[]") or "[]")
+    d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
+    return d
+
+
+def list_messages(notebook_id: str, chat_id: str | None = None) -> list[dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            if chat_id:
+                rows = conn.execute(
+                    "SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC",
+                    (chat_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM messages WHERE notebook_id = ? ORDER BY created_at ASC",
+                    (notebook_id,),
+                ).fetchall()
+            return [_format_message_row(r) for r in rows]
         finally:
             conn.close()
 
@@ -771,20 +959,23 @@ def add_message(
     mode: str = "grounded",
     citations: list[dict[str, Any]] | None = None,
     attachments: list[dict[str, Any]] | None = None,
+    chat_id: str | None = None,
 ) -> dict[str, Any]:
     mid = uuid.uuid4().hex[:12]
     now = _now_iso()
+    target_chat_id = chat_id or ensure_notebook_chat(notebook_id)["id"]
     with _lock:
         conn = _connect()
         try:
             conn.execute(
                 """
-                INSERT INTO messages (id, notebook_id, role, content, mode, citations_json, attachments_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO messages (id, notebook_id, chat_id, role, content, mode, citations_json, attachments_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     mid,
                     notebook_id,
+                    target_chat_id,
                     role,
                     content,
                     mode,
@@ -793,11 +984,26 @@ def add_message(
                     now,
                 ),
             )
+            # Auto-title chat from its first user message
+            if role == "user":
+                chat_row = conn.execute("SELECT title FROM chats WHERE id = ?", (target_chat_id,)).fetchone()
+                if chat_row and chat_row["title"] == "New Chat":
+                    first_line = content.strip().splitlines()[0] if content.strip() else "New Chat"
+                    auto_title = first_line[:44] + ("…" if len(first_line) > 44 else "")
+                    conn.execute(
+                        "UPDATE chats SET title = ?, updated_at = ? WHERE id = ?",
+                        (auto_title, now, target_chat_id),
+                    )
+                else:
+                    conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, target_chat_id))
+            else:
+                conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, target_chat_id))
             conn.execute("UPDATE notebooks SET updated_at = ? WHERE id = ?", (now, notebook_id))
             conn.commit()
             return {
                 "id": mid,
                 "notebook_id": notebook_id,
+                "chat_id": target_chat_id,
                 "role": role,
                 "content": content,
                 "mode": mode,
@@ -809,11 +1015,14 @@ def add_message(
             conn.close()
 
 
-def clear_messages(notebook_id: str) -> None:
+def clear_messages(notebook_id: str, chat_id: str | None = None) -> None:
     with _lock:
         conn = _connect()
         try:
-            conn.execute("DELETE FROM messages WHERE notebook_id = ?", (notebook_id,))
+            if chat_id:
+                conn.execute("DELETE FROM messages WHERE chat_id = ?", (chat_id,))
+            else:
+                conn.execute("DELETE FROM messages WHERE notebook_id = ?", (notebook_id,))
             conn.commit()
         finally:
             conn.close()

@@ -34,11 +34,12 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { AddSourceModal } from './components/AddSourceModal'
+import { ConfirmModal } from './components/ConfirmModal'
 import { MarkdownMessage } from './components/MarkdownMessage'
 import { SettingsModal } from './components/SettingsModal'
 import { SourceIcon, getSourceMeta } from './components/SourceIcon'
 import { SourceInspector } from './components/SourceInspector'
-import type { ChatMessage, ChatMode, Citation, Notebook, Settings, SourceItem } from './types'
+import type { ChatMessage, ChatMode, ChatSession, Citation, Notebook, Settings, SourceItem } from './types'
 
 type GroundingMode = 'hybrid_web' | 'hybrid' | 'sources_only'
 
@@ -61,7 +62,17 @@ export default function App() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeNotebookId, setActiveNotebookId] = useState<string>('default')
   const [sources, setSources] = useState<SourceItem[]>([])
+  const [chats, setChats] = useState<ChatSession[]>([])
+  const [activeChatId, setActiveChatId] = useState<string>('')
+  const [showChatMenu, setShowChatMenu] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    description: string
+    confirmLabel?: string
+    onConfirm: () => void
+  } | null>(null)
+  const chatMenuRef = useRef<HTMLDivElement>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -142,11 +153,37 @@ export default function App() {
     }).catch(() => {})
   }, [])
 
+  // Close chat menu on outside click
+  useEffect(() => {
+    if (!showChatMenu) return
+    const onDocClick = (e: MouseEvent) => {
+      if (chatMenuRef.current && !chatMenuRef.current.contains(e.target as Node)) {
+        setShowChatMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [showChatMenu])
+
   useEffect(() => {
     if (!activeNotebookId) return
     api.listSources(activeNotebookId).then((r) => setSources(r.sources)).catch(() => {})
-    api.listMessages(activeNotebookId).then((r) => setMessages(r.messages)).catch(() => {})
+    api.listChats(activeNotebookId).then((r) => {
+      setChats(r.chats)
+      if (r.chats.length) {
+        setActiveChatId(r.chats[0].id)
+      } else {
+        setActiveChatId('')
+        setMessages([])
+      }
+    }).catch(() => {})
   }, [activeNotebookId])
+
+  // Load messages when active chat changes
+  useEffect(() => {
+    if (!activeChatId) return
+    api.listChatMessages(activeChatId).then((r) => setMessages(r.messages)).catch(() => {})
+  }, [activeChatId])
 
   const hasProcessing = sources.some((s) => s.status === 'processing')
   useEffect(() => {
@@ -163,6 +200,7 @@ export default function App() {
   }, [messages.length, streamText, streaming])
 
   const activeNotebook = notebooks.find((n) => n.id === activeNotebookId)
+  const activeChat = chats.find((c) => c.id === activeChatId)
   const readySources = sources.filter((s) => s.status === 'ready')
   const selectedReadySources = readySources.filter((s) => s.selected)
 
@@ -202,11 +240,20 @@ export default function App() {
     await api.toggleAllSources(activeNotebookId, selected).catch(() => refreshSources())
   }
 
-  async function handleDeleteSource(id: string) {
-    await api.deleteSource(id)
-    if (inspectorSourceId === id) setInspectorSourceId(null)
-    await refreshSources()
-    showToast('Source removed')
+  function handleDeleteSource(id: string) {
+    const src = sources.find((s) => s.id === id)
+    setConfirmState({
+      title: 'Delete source?',
+      description: `Remove "${src?.title || 'this source'}" and all its indexed chunks from this notebook? This cannot be undone.`,
+      confirmLabel: 'Delete Source',
+      onConfirm: async () => {
+        setConfirmState(null)
+        await api.deleteSource(id)
+        if (inspectorSourceId === id) setInspectorSourceId(null)
+        await refreshSources()
+        showToast('Source removed')
+      },
+    })
   }
 
   async function handleCreateNotebook() {
@@ -221,18 +268,55 @@ export default function App() {
     showToast(`Created "${name}"`)
   }
 
-  async function handleDeleteNotebook(id: string) {
+  function handleDeleteNotebook(id: string) {
     if (notebooks.length <= 1) {
       showToast('Keep at least one notebook')
       return
     }
-    await api.deleteNotebook(id)
-    const remaining = notebooks.filter((n) => n.id !== id)
-    setNotebooks(remaining)
-    if (activeNotebookId === id && remaining.length) {
-      setActiveNotebookId(remaining[0].id)
-    }
-    showToast('Notebook deleted')
+    const nb = notebooks.find((n) => n.id === id)
+    setConfirmState({
+      title: 'Delete notebook?',
+      description: `Permanently delete "${nb?.name || 'this notebook'}" along with all its sources, chats, and messages?`,
+      confirmLabel: 'Delete Notebook',
+      onConfirm: async () => {
+        setConfirmState(null)
+        await api.deleteNotebook(id)
+        const remaining = notebooks.filter((n) => n.id !== id)
+        setNotebooks(remaining)
+        if (activeNotebookId === id && remaining.length) {
+          setActiveNotebookId(remaining[0].id)
+        }
+        showToast('Notebook deleted')
+      },
+    })
+  }
+
+  async function handleCreateChat() {
+    const res = await api.createChat(activeNotebookId, 'New Chat')
+    setChats((prev) => [res.chat, ...prev])
+    setActiveChatId(res.chat.id)
+    setMessages([])
+    setShowChatMenu(false)
+    showToast('Started new chat')
+  }
+
+  function handleDeleteChat(chatId: string) {
+    const target = chats.find((c) => c.id === chatId)
+    setConfirmState({
+      title: 'Delete chat?',
+      description: `Permanently delete "${target?.title || 'this chat'}" and all messages inside it? Your notebook sources will stay safe.`,
+      confirmLabel: 'Delete Chat',
+      onConfirm: async () => {
+        setConfirmState(null)
+        await api.deleteChat(chatId)
+        const res = await api.listChats(activeNotebookId)
+        setChats(res.chats)
+        if (activeChatId === chatId && res.chats.length) {
+          setActiveChatId(res.chats[0].id)
+        }
+        showToast('Chat deleted')
+      },
+    })
   }
 
   async function handleSend(overrideQuestion?: string, overrideMode?: ChatMode) {
@@ -254,6 +338,7 @@ export default function App() {
       await api.streamChat(
         {
           notebookId: activeNotebookId,
+          chatId: activeChatId || undefined,
           question: q,
           mode: useMode,
           strictGrounding,
@@ -261,13 +346,18 @@ export default function App() {
           images: imgs,
         },
         {
-          onUserMessage: (msg) => setMessages((prev) => [...prev, msg]),
+          onUserMessage: (msg) => {
+            setMessages((prev) => [...prev, msg])
+            if (msg.chat_id && msg.chat_id !== activeChatId) setActiveChatId(msg.chat_id)
+            api.listChats(activeNotebookId).then((r) => setChats(r.chats)).catch(() => {})
+          },
           onCitations: (cits) => setStreamCitations(cits),
           onToken: (tok) => setStreamText((prev) => prev + tok),
           onDone: (msg) => {
             setMessages((prev) => [...prev, msg])
             setStreamText('')
             setStreamCitations([])
+            api.listChats(activeNotebookId).then((r) => setChats(r.chats)).catch(() => {})
           },
           onError: (err, msg) => {
             if (msg) setMessages((prev) => [...prev, msg])
@@ -302,10 +392,20 @@ export default function App() {
     setInspectorCitation(c)
   }
 
-  async function handleClearChat() {
-    await api.clearMessages(activeNotebookId)
-    setMessages([])
-    showToast('Chat cleared')
+  function handleClearChat() {
+    if (!activeChatId) return
+    setConfirmState({
+      title: 'Clear messages?',
+      description: `Clear all messages in "${activeChat?.title || 'this chat'}"? Your sources and other chats will stay intact.`,
+      confirmLabel: 'Clear Chat',
+      onConfirm: async () => {
+        setConfirmState(null)
+        await api.clearChatMessages(activeChatId)
+        setMessages([])
+        api.listChats(activeNotebookId).then((r) => setChats(r.chats)).catch(() => {})
+        showToast('Chat cleared')
+      },
+    })
   }
 
   const starterPrompts = [
@@ -539,17 +639,91 @@ export default function App() {
                 <PanelLeftOpen className="w-4 h-4" />
               </button>
             )}
-            <h1 className="text-sm font-semibold t-primary truncate">{activeNotebook?.name || 'Recallio'}</h1>
+
+            {/* Chat Thread Switcher Dropdown */}
+            <div ref={chatMenuRef} className="relative min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowChatMenu((v) => !v)}
+                className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold max-w-[230px] cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5 t-primary shrink-0" />
+                <span className="truncate">{activeChat?.title || 'New Chat'}</span>
+                <span className="text-[10px] t-muted font-normal shrink-0">({chats.length})</span>
+                <ChevronDown className={`w-3 h-3 t-muted shrink-0 transition-transform ${showChatMenu ? 'rotate-180' : ''}`} />
+              </button>
+
+              {showChatMenu && (
+                <div className="absolute left-0 top-full mt-1.5 w-72 liquid-glass-strong rounded-xl p-1.5 z-40 space-y-1">
+                  <button
+                    type="button"
+                    onClick={handleCreateChat}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold water-drop-primary cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> New Chat
+                  </button>
+                  <div className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider t-faint">
+                    Chats in {activeNotebook?.name || 'Notebook'}
+                  </div>
+                  <div className="max-h-60 overflow-y-auto space-y-0.5">
+                    {chats.map((ch) => {
+                      const active = ch.id === activeChatId
+                      return (
+                        <div
+                          key={ch.id}
+                          onClick={() => {
+                            setActiveChatId(ch.id)
+                            setShowChatMenu(false)
+                          }}
+                          className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition ${
+                            active ? 'menu-item-active' : 'menu-item-idle'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold">{ch.title}</div>
+                            <div className="text-[10px] t-muted">
+                              {ch.message_count} message{ch.message_count === 1 ? '' : 's'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            title="Delete chat"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setShowChatMenu(false)
+                              handleDeleteChat(ch.id)
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-lg danger-icon-btn cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCreateChat}
+              title="Start a new chat in this notebook"
+              className="water-drop p-1.5 rounded-lg cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+
             {groundingMode === 'sources_only' ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-green">
+              <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-green">
                 <ShieldCheck className="w-3 h-3" /> Sources only
               </span>
             ) : groundingMode === 'hybrid' ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-neutral">
+              <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-neutral">
                 <Sparkles className="w-3 h-3" /> Hybrid
               </span>
             ) : (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-amber">
+              <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium badge-amber">
                 <Globe className="w-3 h-3" /> Hybrid + Web
               </span>
             )}
@@ -994,6 +1168,16 @@ export default function App() {
           setInspectorCitation(null)
         }}
       />
+
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          description={confirmState.description}
+          confirmLabel={confirmState.confirmLabel}
+          onConfirm={confirmState.onConfirm}
+          onCancel={() => setConfirmState(null)}
+        />
+      )}
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl liquid-glass-strong text-xs font-semibold t-primary">

@@ -496,7 +496,62 @@ def reindex_embeddings(notebook_id: str) -> dict[str, Any]:
     return {"updated": len(vecs), "message": f"Generated embeddings for {len(vecs)} chunks."}
 
 
-# ---------------- Chat ----------------
+class ChatCreate(BaseModel):
+    title: str = "New Chat"
+
+
+class ChatRename(BaseModel):
+    title: str
+
+
+# ---------------- Chats & Messages ----------------
+
+@app.get("/api/notebooks/{notebook_id}/chats")
+def list_chats(notebook_id: str) -> dict[str, Any]:
+    if not store.get_notebook(notebook_id):
+        raise HTTPException(404, "Notebook not found")
+    return {"chats": store.list_chats(notebook_id)}
+
+
+@app.post("/api/notebooks/{notebook_id}/chats")
+def create_chat(notebook_id: str, payload: ChatCreate) -> dict[str, Any]:
+    if not store.get_notebook(notebook_id):
+        raise HTTPException(404, "Notebook not found")
+    return {"chat": store.create_chat(notebook_id, payload.title)}
+
+
+@app.patch("/api/chats/{chat_id}")
+def rename_chat(chat_id: str, payload: ChatRename) -> dict[str, Any]:
+    chat = store.rename_chat(chat_id, payload.title)
+    if not chat:
+        raise HTTPException(404, "Chat not found")
+    return {"chat": chat}
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_chat(chat_id: str) -> dict[str, Any]:
+    ok = store.delete_chat(chat_id)
+    if not ok:
+        raise HTTPException(404, "Chat not found")
+    return {"deleted": True}
+
+
+@app.get("/api/chats/{chat_id}/messages")
+def list_chat_messages(chat_id: str) -> dict[str, Any]:
+    chat = store.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(404, "Chat not found")
+    return {"messages": store.list_messages(chat["notebook_id"], chat_id=chat_id)}
+
+
+@app.delete("/api/chats/{chat_id}/messages")
+def clear_chat_messages(chat_id: str) -> dict[str, Any]:
+    chat = store.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(404, "Chat not found")
+    store.clear_messages(chat["notebook_id"], chat_id=chat_id)
+    return {"cleared": True}
+
 
 @app.get("/api/notebooks/{notebook_id}/messages")
 def list_messages(notebook_id: str) -> dict[str, Any]:
@@ -514,6 +569,7 @@ async def chat_stream(
     notebook_id: str = Form(...),
     question: str = Form(...),
     mode: str = Form("grounded"),
+    chat_id: str = Form(""),
     source_ids_json: str = Form(""),
     strict_grounding: str = Form(""),
     web_search: str = Form(""),
@@ -553,9 +609,11 @@ async def chat_stream(
             (UPLOADS_DIR / saved_name).write_bytes(data)
             attachment_meta.append({"name": img.filename or "image.png", "url": f"/api/files/{saved_name}", "mime": mime})
 
-    history = store.list_messages(notebook_id)
+    active_chat_id = chat_id.strip() or store.ensure_notebook_chat(notebook_id)["id"]
+    history = store.list_messages(notebook_id, chat_id=active_chat_id)
     user_msg = store.add_message(
         notebook_id=notebook_id,
+        chat_id=active_chat_id,
         role="user",
         content=q,
         mode=mode,
@@ -578,7 +636,9 @@ async def chat_stream(
                 f"In the meantime, keyword search found **{len(citations)} matching excerpt(s)** from your sources — click any source pill below to inspect them."
             )
             yield sse("token", {"text": fallback_msg})
-            saved = store.add_message(notebook_id=notebook_id, role="assistant", content=fallback_msg, mode=mode, citations=citations)
+            saved = store.add_message(
+                notebook_id=notebook_id, chat_id=active_chat_id, role="assistant", content=fallback_msg, mode=mode, citations=citations
+            )
             yield sse("done", {"message": saved})
             return
 
@@ -660,6 +720,7 @@ async def chat_stream(
             final_text = "".join(full_answer_parts).strip() or "(Empty response from model.)"
             saved = store.add_message(
                 notebook_id=notebook_id,
+                chat_id=active_chat_id,
                 role="assistant",
                 content=final_text,
                 mode=mode,
@@ -669,7 +730,9 @@ async def chat_stream(
         except Exception as e:
             logger.exception("Chat streaming error")
             err_msg = f"❌ Error generating answer: {e}"
-            saved = store.add_message(notebook_id=notebook_id, role="assistant", content=err_msg, mode=mode, citations=[])
+            saved = store.add_message(
+                notebook_id=notebook_id, chat_id=active_chat_id, role="assistant", content=err_msg, mode=mode, citations=[]
+            )
             yield sse("error", {"error": str(e), "message": saved})
 
     return StreamingResponse(

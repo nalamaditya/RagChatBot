@@ -1,6 +1,7 @@
 import type {
   ChatMessage,
   ChatMode,
+  ChatSession,
   Citation,
   Notebook,
   Settings,
@@ -97,7 +98,23 @@ export const api = {
   reindex: (notebookId: string) =>
     req<{ updated: number; message: string }>(`/notebooks/${notebookId}/reindex`, { method: 'POST' }),
 
-  // Messages
+  // Chats & Messages
+  listChats: (notebookId: string) => req<{ chats: ChatSession[] }>(`/notebooks/${notebookId}/chats`),
+  createChat: (notebookId: string, title = 'New Chat') =>
+    req<{ chat: ChatSession }>(`/notebooks/${notebookId}/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    }),
+  renameChat: (chatId: string, title: string) =>
+    req<{ chat: ChatSession }>(`/chats/${chatId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    }),
+  deleteChat: (chatId: string) => req<{ deleted: boolean }>(`/chats/${chatId}`, { method: 'DELETE' }),
+  listChatMessages: (chatId: string) => req<{ messages: ChatMessage[] }>(`/chats/${chatId}/messages`),
+  clearChatMessages: (chatId: string) => req<{ cleared: boolean }>(`/chats/${chatId}/messages`, { method: 'DELETE' }),
   listMessages: (notebookId: string) => req<{ messages: ChatMessage[] }>(`/notebooks/${notebookId}/messages`),
   clearMessages: (notebookId: string) => req<{ cleared: boolean }>(`/notebooks/${notebookId}/messages`, { method: 'DELETE' }),
 
@@ -105,6 +122,7 @@ export const api = {
   async streamChat(
     params: {
       notebookId: string
+      chatId?: string
       question: string
       mode: ChatMode
       sourceIds?: string[]
@@ -123,6 +141,7 @@ export const api = {
   ) {
     const fd = new FormData()
     fd.append('notebook_id', params.notebookId)
+    if (params.chatId) fd.append('chat_id', params.chatId)
     fd.append('question', params.question)
     fd.append('mode', params.mode)
     if (params.sourceIds) fd.append('source_ids_json', JSON.stringify(params.sourceIds))

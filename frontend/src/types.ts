@@ -79,9 +79,19 @@ export interface ChatAttachment {
   mime: string
 }
 
+export interface ChatSession {
+  id: string
+  notebook_id: string
+  title: string
+  created_at: string
+  updated_at: string
+  message_count: number
+}
+
 export interface ChatMessage {
   id: string
   notebook_id: string
+  chat_id?: string
   role: 'user' | 'assistant'
   content: string
   mode: ChatMode
