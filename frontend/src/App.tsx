@@ -20,6 +20,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Scale,
   Send,
@@ -36,6 +37,7 @@ import { api } from './api'
 import { AddSourceModal } from './components/AddSourceModal'
 import { ConfirmModal } from './components/ConfirmModal'
 import { MarkdownMessage } from './components/MarkdownMessage'
+import { RenameModal } from './components/RenameModal'
 import { SettingsModal } from './components/SettingsModal'
 import { SourceIcon, getSourceMeta } from './components/SourceIcon'
 import { SourceInspector } from './components/SourceInspector'
@@ -71,6 +73,11 @@ export default function App() {
     description: string
     confirmLabel?: string
     onConfirm: () => void
+  } | null>(null)
+  const [renameState, setRenameState] = useState<{
+    title: string
+    initialValue: string
+    onSave: (newName: string) => void
   } | null>(null)
   const chatMenuRef = useRef<HTMLDivElement>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -240,6 +247,19 @@ export default function App() {
     await api.toggleAllSources(activeNotebookId, selected).catch(() => refreshSources())
   }
 
+  function handleRenameSource(src: SourceItem) {
+    setRenameState({
+      title: 'Rename Source',
+      initialValue: src.title,
+      onSave: async (newName) => {
+        setRenameState(null)
+        await api.renameSource(src.id, newName)
+        setSources((prev) => prev.map((x) => (x.id === src.id ? { ...x, title: newName } : x)))
+        showToast('Source renamed')
+      },
+    })
+  }
+
   function handleDeleteSource(id: string) {
     const src = sources.find((s) => s.id === id)
     setConfirmState({
@@ -266,6 +286,34 @@ export default function App() {
     setCreatingNb(false)
     setShowNbMenu(false)
     showToast(`Created "${name}"`)
+  }
+
+  function handleRenameNotebook(nb: Notebook) {
+    setShowNbMenu(false)
+    setRenameState({
+      title: 'Rename Notebook',
+      initialValue: nb.name,
+      onSave: async (newName) => {
+        setRenameState(null)
+        await api.updateNotebook(nb.id, newName)
+        setNotebooks((prev) => prev.map((x) => (x.id === nb.id ? { ...x, name: newName } : x)))
+        showToast('Notebook renamed')
+      },
+    })
+  }
+
+  function handleRenameChat(ch: ChatSession) {
+    setShowChatMenu(false)
+    setRenameState({
+      title: 'Rename Chat',
+      initialValue: ch.title,
+      onSave: async (newName) => {
+        setRenameState(null)
+        await api.renameChat(ch.id, newName)
+        setChats((prev) => prev.map((x) => (x.id === ch.id ? { ...x, title: newName } : x)))
+        showToast('Chat renamed')
+      },
+    })
   }
 
   function handleDeleteNotebook(id: string) {
@@ -478,17 +526,30 @@ export default function App() {
                             {nb.source_count} sources · {nb.total_chunks} chunks
                           </div>
                         </div>
-                        {notebooks.length > 1 && (
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 shrink-0">
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
-                              handleDeleteNotebook(nb.id)
+                              handleRenameNotebook(nb)
                             }}
-                            className="opacity-0 group-hover:opacity-100 p-1 t-muted hover:text-red-500 cursor-pointer"
+                            title="Rename notebook"
+                            className="p-1 t-muted hover:text-[var(--text-primary)] cursor-pointer"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Pencil className="w-3 h-3" />
                           </button>
-                        )}
+                          {notebooks.length > 1 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteNotebook(nb.id)
+                              }}
+                              title="Delete notebook"
+                              className="p-1 t-muted hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -598,6 +659,7 @@ export default function App() {
                                 setInspectorChunkId(null)
                                 setInspectorCitation(null)
                               }}
+                              onRename={() => handleRenameSource(src)}
                               onDelete={() => handleDeleteSource(src.id)}
                             />
                           ))}
@@ -617,6 +679,7 @@ export default function App() {
                       setInspectorChunkId(null)
                       setInspectorCitation(null)
                     }}
+                    onRename={() => handleRenameSource(src)}
                     onDelete={() => handleDeleteSource(src.id)}
                   />
                 ))}
@@ -685,18 +748,31 @@ export default function App() {
                               {ch.message_count} message{ch.message_count === 1 ? '' : 's'}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            title="Delete chat"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setShowChatMenu(false)
-                              handleDeleteChat(ch.id)
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded-lg danger-icon-btn cursor-pointer shrink-0"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 shrink-0">
+                            <button
+                              type="button"
+                              title="Rename chat"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleRenameChat(ch)
+                              }}
+                              className="p-1 rounded-lg water-drop cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete chat"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setShowChatMenu(false)
+                                handleDeleteChat(ch.id)
+                              }}
+                              className="p-1 rounded-lg danger-icon-btn cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       )
                     })}
@@ -1179,6 +1255,15 @@ export default function App() {
         />
       )}
 
+      {renameState && (
+        <RenameModal
+          title={renameState.title}
+          initialValue={renameState.initialValue}
+          onSave={renameState.onSave}
+          onCancel={() => setRenameState(null)}
+        />
+      )}
+
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl liquid-glass-strong text-xs font-semibold t-primary">
           {toast}
@@ -1192,11 +1277,13 @@ function SourceRow({
   source,
   onToggle,
   onInspect,
+  onRename,
   onDelete,
 }: {
   source: SourceItem
   onToggle: () => void
   onInspect: () => void
+  onRename: () => void
   onDelete: () => void
 }) {
   return (
@@ -1247,13 +1334,22 @@ function SourceRow({
         </div>
       </button>
 
-      <button
-        onClick={onDelete}
-        title="Remove source"
-        className="danger-icon-btn opacity-0 group-hover:opacity-100 p-1 rounded-lg transition cursor-pointer shrink-0"
-      >
-        <Trash2 className="w-3 h-3" />
-      </button>
+      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition shrink-0">
+        <button
+          onClick={onRename}
+          title="Rename source"
+          className="water-drop p-1 rounded-lg cursor-pointer"
+        >
+          <Pencil className="w-3 h-3" />
+        </button>
+        <button
+          onClick={onDelete}
+          title="Remove source"
+          className="danger-icon-btn p-1 rounded-lg transition cursor-pointer"
+        >
+          <Trash2 className="w-3 h-3" />
+        </button>
+      </div>
     </div>
   )
 }

@@ -84,7 +84,8 @@ class TextIngestRequest(BaseModel):
 
 
 class SourceToggleRequest(BaseModel):
-    selected: bool
+    selected: bool | None = None
+    title: str | None = None
 
 
 class ToggleAllRequest(BaseModel):
@@ -302,7 +303,14 @@ def get_source(source_id: str, include_chunks: bool = True) -> dict[str, Any]:
 
 @app.patch("/api/sources/{source_id}")
 def toggle_source(source_id: str, payload: SourceToggleRequest) -> dict[str, Any]:
-    src = store.update_source(source_id, selected=payload.selected)
+    updates: dict[str, Any] = {}
+    if payload.selected is not None:
+        updates["selected"] = payload.selected
+    if payload.title is not None and payload.title.strip():
+        updates["title"] = payload.title.strip()
+    if not updates:
+        raise HTTPException(400, "No fields to update")
+    src = store.update_source(source_id, **updates)
     if not src:
         raise HTTPException(404, "Source not found")
     return {"source": src}

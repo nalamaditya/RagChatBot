@@ -342,12 +342,15 @@ def update_source(source_id: str, **fields: Any) -> dict[str, Any] | None:
         fields["has_embeddings"] = 1 if fields["has_embeddings"] else 0
     if not fields:
         return get_source(source_id)
+    new_title = fields.get("title")
     cols = ", ".join(f"{k} = ?" for k in fields.keys())
     vals = list(fields.values()) + [source_id]
     with _lock:
         conn = _connect()
         try:
             conn.execute(f"UPDATE sources SET {cols} WHERE id = ?", vals)
+            if isinstance(new_title, str) and new_title.strip():
+                conn.execute("UPDATE chunks_fts SET title = ? WHERE source_id = ?", (new_title.strip(), source_id))
             conn.commit()
             row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
             return _source_row_to_dict(row) if row else None

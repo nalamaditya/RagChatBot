@@ -70,6 +70,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ selected }),
     }),
+  renameSource: (sourceId: string, title: string) =>
+    req<{ source: SourceItem }>(`/sources/${sourceId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    }),
   toggleAllSources: (notebookId: string, selected: boolean) =>
     req<{ sources: SourceItem[] }>(`/notebooks/${notebookId}/sources/toggle-all`, {
       method: 'POST',
