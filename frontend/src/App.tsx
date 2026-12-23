@@ -38,12 +38,20 @@ import { SourceIcon, getSourceMeta } from './components/SourceIcon'
 import { SourceInspector } from './components/SourceInspector'
 import type { ChatMessage, ChatMode, Citation, Notebook, Settings, SourceItem } from './types'
 
-const MODES: { id: ChatMode; label: string; icon: any; promptHint: string }[] = [
-  { id: 'grounded', label: 'Ask', icon: MessageSquare, promptHint: 'Ask anything based on your selected sources…' },
-  { id: 'summary', label: 'Summary', icon: BookOpen, promptHint: 'e.g., Summarize all selected sources in detail' },
-  { id: 'takeaways', label: 'Takeaways', icon: ListChecks, promptHint: 'e.g., Extract the top key takeaways & facts' },
-  { id: 'quiz', label: 'Quiz', icon: GraduationCap, promptHint: 'e.g., Quiz me on the most important concepts' },
-  { id: 'compare', label: 'Compare', icon: Scale, promptHint: 'e.g., Compare what these sources say about…' },
+type GroundingMode = 'hybrid_web' | 'hybrid' | 'sources_only'
+
+const GROUNDING_MODES: { id: GroundingMode; label: string; desc: string; icon: any; color: string }[] = [
+  { id: 'hybrid_web', label: 'Hybrid + Web', desc: 'Files first, then live web', icon: Globe, color: 'text-sky-600' },
+  { id: 'hybrid', label: 'Hybrid', desc: 'Files first, then AI knowledge', icon: Sparkles, color: 'text-indigo-600' },
+  { id: 'sources_only', label: 'Sources only', desc: 'Strictly from your files', icon: ShieldCheck, color: 'text-emerald-600' },
+]
+
+const MODES: { id: ChatMode; label: string; desc: string; icon: any; promptHint: string }[] = [
+  { id: 'grounded', label: 'Ask', desc: 'Direct Q&A', icon: MessageSquare, promptHint: 'Ask anything based on your selected sources…' },
+  { id: 'summary', label: 'Summary', desc: 'Structured overview', icon: BookOpen, promptHint: 'e.g., Summarize all selected sources in detail' },
+  { id: 'takeaways', label: 'Takeaways', desc: 'Key insights & facts', icon: ListChecks, promptHint: 'e.g., Extract the top key takeaways & facts' },
+  { id: 'quiz', label: 'Quiz', desc: 'Study guide & questions', icon: GraduationCap, promptHint: 'e.g., Quiz me on the most important concepts' },
+  { id: 'compare', label: 'Compare', desc: 'Cross-source comparison', icon: Scale, promptHint: 'e.g., Compare what these sources say about…' },
 ]
 
 export default function App() {
@@ -71,8 +79,8 @@ export default function App() {
   // Chat composer
   const [question, setQuestion] = useState('')
   const [mode, setMode] = useState<ChatMode>('grounded')
-  const [webSearch, setWebSearch] = useState(true)
-  const [strictGrounding, setStrictGrounding] = useState(false)
+  const [groundingMode, setGroundingMode] = useState<GroundingMode>('hybrid_web')
+  const [openMenu, setOpenMenu] = useState<'task' | 'grounding' | null>(null)
   const [pendingImages, setPendingImages] = useState<File[]>([])
   const [streaming, setStreaming] = useState(false)
   const [streamText, setStreamText] = useState('')
@@ -80,6 +88,23 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const composerMenusRef = useRef<HTMLDivElement>(null)
+
+  // Derived flags for API calls
+  const strictGrounding = groundingMode === 'sources_only'
+  const webSearch = groundingMode === 'hybrid_web'
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    if (!openMenu) return
+    const onDocClick = (e: MouseEvent) => {
+      if (composerMenusRef.current && !composerMenusRef.current.contains(e.target as Node)) {
+        setOpenMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [openMenu])
 
   // Toast
   const [toast, setToast] = useState<string | null>(null)
@@ -91,8 +116,7 @@ export default function App() {
   useEffect(() => {
     api.getSettings().then((s) => {
       setSettings(s)
-      setWebSearch(s.web_search ?? true)
-      setStrictGrounding(s.strict_grounding ?? false)
+      setGroundingMode(s.strict_grounding ? 'sources_only' : s.web_search === false ? 'hybrid' : 'hybrid_web')
     }).catch(() => {})
     api.listNotebooks().then((res) => {
       setNotebooks(res.notebooks)
@@ -505,13 +529,17 @@ export default function App() {
               </button>
             )}
             <h1 className="text-sm font-semibold text-slate-900 truncate">{activeNotebook?.name || 'OmniRAG'}</h1>
-            {strictGrounding ? (
+            {groundingMode === 'sources_only' ? (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/12 text-emerald-700 border border-emerald-500/25">
-                <ShieldCheck className="w-3 h-3" /> Sources Only
+                <ShieldCheck className="w-3 h-3" /> Sources only
+              </span>
+            ) : groundingMode === 'hybrid' ? (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-indigo-500/12 text-indigo-700 border border-indigo-500/25">
+                <Sparkles className="w-3 h-3" /> Hybrid
               </span>
             ) : (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium bg-sky-500/12 text-sky-700 border border-sky-500/25">
-                <Globe className="w-3 h-3" /> {webSearch ? 'Hybrid + Web' : 'Hybrid'}
+                <Globe className="w-3 h-3" /> Hybrid + Web
               </span>
             )}
           </div>
@@ -723,60 +751,119 @@ export default function App() {
         {/* Composer */}
         <div className="shrink-0 px-4 pb-4 pt-2 border-t border-white/70 bg-white/35">
           <div className="max-w-3xl mx-auto space-y-2">
-            {/* Mode Pills */}
-            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
-              <div className="flex items-center gap-1.5">
-                {MODES.map((m) => {
-                  const Icon = m.icon
-                  const active = mode === m.id
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => setMode(m.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer shrink-0 ${
-                        active
-                          ? 'water-drop text-sky-700 font-semibold'
-                          : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
-                      }`}
-                    >
-                      <Icon className="w-3 h-3" />
-                      {m.label}
-                    </button>
-                  )
-                })}
+            {/* Task Mode & Grounding Mode Dropdowns */}
+            <div ref={composerMenusRef} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {/* Task Mode Dropdown */}
+                <div className="relative">
+                  {(() => {
+                    const activeTask = MODES.find((m) => m.id === mode) || MODES[0]
+                    const TaskIcon = activeTask.icon
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenu((cur) => (cur === 'task' ? null : 'task'))}
+                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <TaskIcon className="w-3.5 h-3.5 text-sky-600" />
+                        <span>{activeTask.label}</span>
+                        <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform ${openMenu === 'task' ? 'rotate-180' : ''}`} />
+                      </button>
+                    )
+                  })()}
+
+                  {openMenu === 'task' && (
+                    <div className="absolute bottom-full left-0 mb-2 w-56 liquid-glass-strong rounded-2xl p-1.5 z-30 space-y-0.5">
+                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Task Mode
+                      </div>
+                      {MODES.map((m) => {
+                        const Icon = m.icon
+                        const active = mode === m.id
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setMode(m.id)
+                              setOpenMenu(null)
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                              active ? 'bg-sky-500/15 text-sky-800' : 'text-slate-700 hover:bg-white/75'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-sky-600' : 'text-slate-500'}`} />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold leading-tight">{m.label}</div>
+                                <div className="text-[10px] text-slate-500 truncate">{m.desc}</div>
+                              </div>
+                            </div>
+                            {active && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Grounding Mode Dropdown */}
+                <div className="relative">
+                  {(() => {
+                    const activeG = GROUNDING_MODES.find((g) => g.id === groundingMode) || GROUNDING_MODES[0]
+                    const GIcon = activeG.icon
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenu((cur) => (cur === 'grounding' ? null : 'grounding'))}
+                        className="water-drop inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <GIcon className={`w-3.5 h-3.5 ${activeG.color}`} />
+                        <span>{activeG.label}</span>
+                        <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform ${openMenu === 'grounding' ? 'rotate-180' : ''}`} />
+                      </button>
+                    )
+                  })()}
+
+                  {openMenu === 'grounding' && (
+                    <div className="absolute bottom-full left-0 mb-2 w-60 liquid-glass-strong rounded-2xl p-1.5 z-30 space-y-0.5">
+                      <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Answer Source
+                      </div>
+                      {GROUNDING_MODES.map((g) => {
+                        const Icon = g.icon
+                        const active = groundingMode === g.id
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => {
+                              setGroundingMode(g.id)
+                              setOpenMenu(null)
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                              active ? 'bg-sky-500/15 text-slate-900' : 'text-slate-700 hover:bg-white/75'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon className={`w-3.5 h-3.5 shrink-0 ${g.color}`} />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold leading-tight">{g.label}</div>
+                                <div className="text-[10px] text-slate-500 truncate">{g.desc}</div>
+                              </div>
+                            </div>
+                            {active && <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !webSearch
-                    setWebSearch(next)
-                    if (next) setStrictGrounding(false)
-                  }}
-                  title="Toggle live Google Search access"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-                    webSearch && !strictGrounding
-                      ? 'water-drop text-sky-700 font-semibold'
-                      : 'text-slate-500 hover:bg-white/60 hover:text-slate-800'
-                  }`}
-                >
-                  <Globe className="w-3 h-3" />
-                  Web
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStrictGrounding((v) => !v)}
-                  title="Toggle between Hybrid (sources + AI/web) and Sources-Only mode"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-                    strictGrounding
-                      ? 'water-drop text-emerald-700 font-semibold'
-                      : 'text-slate-500 hover:bg-white/60 hover:text-slate-800'
-                  }`}
-                >
-                  <ShieldCheck className="w-3 h-3" />
-                  {strictGrounding ? 'Sources only' : 'Hybrid'}
-                </button>
-              </div>
+
+              <span className="text-[11px] text-slate-500 shrink-0 hidden sm:inline">
+                {selectedReadySources.length} source{selectedReadySources.length === 1 ? '' : 's'} active
+              </span>
             </div>
 
             {pendingImages.length > 0 && (
@@ -874,8 +961,7 @@ export default function App() {
           onClose={() => setShowSettings(false)}
           onSaved={(s) => {
             setSettings(s)
-            setWebSearch(s.web_search ?? true)
-            setStrictGrounding(s.strict_grounding ?? false)
+            setGroundingMode(s.strict_grounding ? 'sources_only' : s.web_search === false ? 'hybrid' : 'hybrid_web')
             showToast('Settings saved')
           }}
         />
