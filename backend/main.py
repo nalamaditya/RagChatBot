@@ -21,7 +21,7 @@ from .config import BASE_DIR, UPLOADS_DIR, get_gemini_api_key, get_public_settin
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("omnirag.api")
 
-app = FastAPI(title="OmniRAG API", version="1.0.0")
+app = FastAPI(title="Recallio API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -37,7 +37,7 @@ executor = ThreadPoolExecutor(max_workers=4)
 @app.on_event("startup")
 def on_startup() -> None:
     store.init_db()
-    logger.info("OmniRAG backend initialized.")
+    logger.info("Recallio backend initialized.")
 
 
 # ---------------- Request Models ----------------

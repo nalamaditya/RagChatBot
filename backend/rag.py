@@ -543,7 +543,7 @@ def build_rag_prompt(
         )
 
     system_instruction = (
-        "You are OmniRAG, an expert multimodal research assistant that answers questions accurately "
+        "You are Recallio, an expert multimodal research assistant that answers questions accurately "
         "from YouTube videos, playlists, web links, PDFs, documents, spreadsheets, slides, images, and text.\n\n"
         f"{grounding_rule}\n\n"
         f"TASK MODE: {mode_instruction}"

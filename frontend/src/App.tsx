@@ -316,7 +316,7 @@ export default function App() {
                   <Droplets className="w-4 h-4 text-[#FFD84D]" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold tracking-tight text-[#18181B] leading-none">OmniRAG</div>
+                  <div className="text-sm font-bold tracking-tight text-[#18181B] leading-none">Recallio</div>
                   <div className="text-[10.5px] text-zinc-500 mt-0.5">Minimal Multimodal RAG</div>
                 </div>
               </div>
@@ -523,7 +523,7 @@ export default function App() {
                 <PanelLeftOpen className="w-4 h-4" />
               </button>
             )}
-            <h1 className="text-sm font-semibold text-[#18181B] truncate">{activeNotebook?.name || 'OmniRAG'}</h1>
+            <h1 className="text-sm font-semibold text-[#18181B] truncate">{activeNotebook?.name || 'Recallio'}</h1>
             {groundingMode === 'sources_only' ? (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium bg-[#ECFDF3] text-[#15803D] border border-[#D1FADF]">
                 <ShieldCheck className="w-3 h-3" /> Sources only

@@ -1,4 +1,4 @@
-# OmniRAG — Universal Multimodal RAG Chatbot
+# Recallio — Universal Multimodal RAG Chatbot
 
 A full-stack RAG chatbot built with **FastAPI**, **SQLite FTS5 + NumPy hybrid vector search**, **React + Vite + Tailwind CSS**, and the **Google Gemini API** (`google-genai`).
 
