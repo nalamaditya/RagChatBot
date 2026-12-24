@@ -8,7 +8,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Droplets,
   ExternalLink,
   FolderPlus,
   Globe,
@@ -599,8 +598,12 @@ export default function App() {
           <div className="p-4 border-b b-subtle">
             <div className="flex items-center justify-between mb-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl logo-badge flex items-center justify-center">
-                  <Droplets className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                  <img
+                    src={theme === 'dark' ? '/recallio-logo-dark.svg' : '/recallio-logo-light.svg'}
+                    alt="Recallio"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div>
                   <div className="text-sm font-bold tracking-tight t-primary leading-none">Recallio</div>
@@ -972,8 +975,12 @@ export default function App() {
           <div className="max-w-3xl mx-auto space-y-6">
             {messages.length === 0 && !streaming ? (
               <div className="pt-8 pb-6 text-center space-y-6">
-                <div className="w-14 h-14 rounded-2xl logo-badge flex items-center justify-center mx-auto">
-                  <Droplets className="w-6 h-6" />
+                <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto">
+                  <img
+                    src={theme === 'dark' ? '/recallio-logo-dark.svg' : '/recallio-logo-light.svg'}
+                    alt="Recallio"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div className="space-y-2 max-w-lg mx-auto">
                   <h2 className="text-2xl font-semibold t-primary tracking-tight">Ask anything from your sources</h2>
